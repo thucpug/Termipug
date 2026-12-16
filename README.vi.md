@@ -107,3 +107,7 @@ Danh sách được mã hóa bằng XChaCha20-Poly1305 với một khóa ngẫu 
 ## App được làm bằng gì
 
 Go và [Wails](https://wails.io), giao diện Svelte 5 và [xterm.js](https://xtermjs.org). Các phần của app được mô tả trong [docs/architecture.md](docs/architecture.md). Logo hệ điều hành lấy từ [Simple Icons](https://simpleicons.org) và thuộc về chủ sở hữu của chúng.
+
+## Giấy phép
+
+[MIT](LICENSE): được dùng, sửa và chia sẻ lại thoải mái, chỉ cần giữ dòng ghi bản quyền.

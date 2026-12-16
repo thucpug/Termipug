@@ -107,3 +107,7 @@ The vault is encrypted with XChaCha20-Poly1305 under a random key, which is itse
 ## How it is made
 
 Go and [Wails](https://wails.io) with a Svelte 5 interface and [xterm.js](https://xtermjs.org). [docs/architecture.md](docs/architecture.md) describes the parts (in Vietnamese). Distribution logos come from [Simple Icons](https://simpleicons.org) and belong to their owners.
+
+## License
+
+[MIT](LICENSE): use it, change it and share it, as long as the copyright notice stays.
