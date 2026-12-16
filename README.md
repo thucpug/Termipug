@@ -89,7 +89,7 @@ Without this step everything works except sync and sharing.
 
 ```powershell
 wails dev                            # run with live reload
-go test ./...                        # backend tests
+go run -C test .                     # backend tests
 cd frontend; npm run check           # type check
 node scripts/check-i18n.mjs          # every text has a translation
 pwsh scripts/bench.ps1               # startup time, size, memory

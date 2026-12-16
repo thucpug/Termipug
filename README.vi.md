@@ -89,7 +89,7 @@ Bỏ qua bước này thì mọi thứ vẫn chạy, trừ đồng bộ và chia
 
 ```powershell
 wails dev                            # chạy và tự nạp lại khi sửa code
-go test ./...                        # test phần Go
+go run -C test .                     # test phần Go
 cd frontend; npm run check           # kiểm tra kiểu
 node scripts/check-i18n.mjs          # câu nào cũng đã có bản dịch
 pwsh scripts/bench.ps1               # thời gian mở, dung lượng, RAM
