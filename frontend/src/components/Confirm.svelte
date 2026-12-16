@@ -1,5 +1,6 @@
 <script lang="ts">
   import { errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import Dialog from './Dialog.svelte';
 
   // Asks before a destructive action. The action runs here so its error shows here.
@@ -33,7 +34,7 @@
   <p class="err" role="alert">{error}</p>
   <div class="actions">
     <button class="btn danger" type="button" onclick={go} disabled={busy}>{action}</button>
-    <button class="btn" type="button" onclick={onclose} disabled={busy}>Hủy</button>
+    <button class="btn" type="button" onclick={onclose} disabled={busy}>{t('Hủy')}</button>
   </div>
 </Dialog>
 

@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termipug/internal/gdrive"
+	"termipug/internal/i18n"
 	"termipug/internal/keystore"
 	"termipug/internal/logs"
 	"termipug/internal/model"
@@ -59,8 +60,15 @@ type App struct {
 	sync     gdrive.State
 	sessions map[string]*liveSession
 	lastUsed map[string]int64
-	machPass string            // passphrase of the machine key, memory only
-	noted    map[string]string // last background problem logged per subject
+	machPass string           // passphrase of the machine key, memory only
+	noted    map[string]noted // last background problem logged per subject
+
+	lang string // see app_lang.go
+
+	history      []HistoryEntry // commands for suggestions, oldest first
+	historyKey   []byte
+	historyTimer *time.Timer // set while something waits to be saved
+	historyMu    sync.Mutex  // held while the file is written
 
 	googleMu     sync.Mutex         // one browser flow or share change at a time
 	googleCancel context.CancelFunc // of the user's flow, nil when there is none; guarded by mu
@@ -107,13 +115,14 @@ func newApp(dataDir, localDir string) *App {
 		emit:     func(string, ...any) {},
 		browse:   func(string) {},
 		sessions: map[string]*liveSession{},
-		noted:    map[string]string{},
+		noted:    map[string]noted{},
 		sync:     gdrive.State{State: "off"},
 	}
 	a.lastUsed = loadJSON[map[string]int64](a.usageFile())
 	if a.lastUsed == nil {
 		a.lastUsed = map[string]int64{}
 	}
+	a.lang = a.loadLang()
 	a.drive, _ = gdrive.New(filepath.Join(localDir, "google"),
 		func(b []byte) ([]byte, error) { return keystore.Protect(b, entropyGoogle) },
 		func(b []byte) ([]byte, error) { return keystore.Unprotect(b, entropyGoogle) })
@@ -155,6 +164,7 @@ type Status struct {
 	Sync    gdrive.State `json:"sync"`
 	Google  bool         `json:"google"` // an OAuth client is built in
 	Version string       `json:"version"`
+	Lang    string       `json:"lang"` // vi, en, or empty when not chosen yet
 }
 
 // Status is the first call of the frontend. Wails runs startup next to the
@@ -171,7 +181,7 @@ func (a *App) Status() Status {
 		st.State = "locked"
 	}
 	a.mu.Lock()
-	st.Sync = a.sync
+	st.Sync, st.Lang = a.sync, a.lang
 	a.mu.Unlock()
 	return st
 }
@@ -180,7 +190,7 @@ func (a *App) Status() Status {
 
 func (a *App) CreateVault(password string, remember bool) (string, error) {
 	if len([]rune(password)) < 8 {
-		return "", errors.New("Mật khẩu chính cần ít nhất 8 ký tự.")
+		return "", errors.New(i18n.T("Mật khẩu chính cần ít nhất 8 ký tự."))
 	}
 	a.life.Lock()
 	defer a.life.Unlock()
@@ -214,7 +224,7 @@ func (a *App) Unlock(secret string, recovery, remember bool) error {
 // this computer is no reason to keep the user out. The settings show the truth.
 func (a *App) rememberOrLog(on bool) {
 	if err := a.setRemember(on); err != nil {
-		a.event(logs.Kind("vault"), "Nhớ trên máy này", err.Error(), false)
+		a.event(logs.Kind("vault"), i18n.T("Nhớ trên máy này"), err.Error(), false)
 	}
 }
 
@@ -265,7 +275,7 @@ func (a *App) SetRemember(on bool) error {
 func (a *App) setRemember(on bool) error {
 	if !on {
 		if err := os.Remove(a.rememberFile()); err != nil && !os.IsNotExist(err) {
-			return errors.New("Không xóa được khóa đã nhớ trên máy này: " + err.Error())
+			return errors.New(i18n.T("Không xóa được khóa đã nhớ trên máy này: %v", err))
 		}
 		return nil
 	}
@@ -283,7 +293,7 @@ func (a *App) setRemember(on bool) error {
 
 func (a *App) ChangePassword(oldPassword, newPassword string) error {
 	if len([]rune(newPassword)) < 8 {
-		return errors.New("Mật khẩu chính mới cần ít nhất 8 ký tự.")
+		return errors.New(i18n.T("Mật khẩu chính mới cần ít nhất 8 ký tự."))
 	}
 	if err := a.store.VerifyPassword(oldPassword); err != nil {
 		return err
@@ -291,7 +301,7 @@ func (a *App) ChangePassword(oldPassword, newPassword string) error {
 	if err := a.store.ChangePassword(newPassword); err != nil {
 		return err
 	}
-	a.event(logs.Kind("vault"), "Đổi mật khẩu chính", "Đã đổi", true)
+	a.event(logs.Kind("vault"), i18n.T("Đổi mật khẩu chính"), i18n.T("Đã đổi"), true)
 	return nil
 }
 
@@ -301,17 +311,17 @@ func (a *App) NewRecoveryCode(password string) (string, error) {
 	}
 	code, err := a.store.NewRecoveryCode()
 	if err == nil {
-		a.event(logs.Kind("vault"), "Tạo mã khôi phục mới", "Mã cũ không dùng được nữa", true)
+		a.event(logs.Kind("vault"), i18n.T("Tạo mã khôi phục mới"), i18n.T("Mã cũ không dùng được nữa"), true)
 	}
 	return code, err
 }
 
 func (a *App) SaveRecoveryFile(code string) error {
-	path, err := a.ask.save("Lưu mã khôi phục", "termipug-ma-khoi-phuc.txt")
+	path, err := a.ask.save(i18n.T("Lưu mã khôi phục"), i18n.T("termipug-ma-khoi-phuc.txt"))
 	if err != nil || path == "" {
 		return err
 	}
-	text := "Mã khôi phục Termipug\r\n\r\n" + code + "\r\n\r\nAi có mã này và file vault.tpv đều mở được danh sách VPS của bạn. Hãy cất ở nơi an toàn.\r\n"
+	text := i18n.T("Mã khôi phục Termipug\r\n\r\n%s\r\n\r\nAi có mã này và file vault.tpv đều mở được danh sách VPS của bạn. Hãy cất ở nơi an toàn.\r\n", code)
 	return os.WriteFile(path, []byte(text), 0o600)
 }
 
@@ -326,6 +336,7 @@ func (a *App) opened() {
 		return
 	}
 	if key, err := a.logsKey(); err == nil {
+		a.loadHistory(key)
 		if l, err := logs.Open(filepath.Join(a.localDir, "logs"), key); err == nil {
 			a.mu.Lock()
 			a.log = l
@@ -385,6 +396,7 @@ func (a *App) closeLocked() {
 	if l != nil {
 		_ = l.Close()
 	}
+	a.closeHistory()
 	a.store.Lock()
 }
 
@@ -447,15 +459,24 @@ func (a *App) event(kind logs.Kind, title, result string, ok bool) {
 	}
 }
 
+// noted is a problem logged by eventOnce and the language it is in.
+type noted struct{ lang, text string }
+
 // eventOnce is for problems found by background work that repeats: the same
-// one is logged a single time until it changes or clears.
-func (a *App) eventOnce(kind logs.Kind, title, problem string) {
+// one is logged a single time until it changes or clears. key names the
+// subject and does not change with the language; title is shown.
+//
+// The text cannot tell whether a problem is the same after the language has
+// changed, as it comes back in other words; then it counts as the same.
+func (a *App) eventOnce(kind logs.Kind, key, title, problem string) {
+	lang := i18n.Lang()
 	a.mu.Lock()
-	same := a.noted[title] == problem
+	prev, had := a.noted[key]
+	same := prev.text == problem || had && prev.lang != lang && problem != ""
 	if problem == "" {
-		delete(a.noted, title)
+		delete(a.noted, key)
 	} else {
-		a.noted[title] = problem
+		a.noted[key] = noted{lang, problem}
 	}
 	a.mu.Unlock()
 	if !same && problem != "" {

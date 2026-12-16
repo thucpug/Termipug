@@ -11,6 +11,7 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
   import Icon from './Icon.svelte';
 
   // The ⋯ button and its popup menu. Arrow keys move, Esc closes and returns focus.
@@ -100,7 +101,7 @@
   {#if open}
     <div bind:this={box} class="menu" class:up role="menu" aria-label={label} tabindex="-1" onkeydown={onkey}>
       {#if stack.length}
-        <button role="menuitem" type="button" class="item back" onclick={back}><Icon name="back" size={14} />Quay lại</button>
+        <button role="menuitem" type="button" class="item back" onclick={back}><Icon name="back" size={14} />{t('Quay lại')}</button>
       {/if}
       {#each list as it (it.label)}
         <button role="menuitem" type="button" class="item" class:danger={it.danger} aria-current={it.current || undefined} onclick={() => pick(it)}>

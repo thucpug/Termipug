@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+
+	"termipug/internal/i18n"
 )
 
 // ParseTarget splits "user@host:port". The user is empty and the port 22 when
@@ -16,10 +18,10 @@ func ParseTarget(s string) (user, addr string, port int, err error) {
 	if i := strings.LastIndexByte(s, '@'); i >= 0 {
 		user, s = s[:i], s[i+1:]
 		if user == "" {
-			return fail("Thiếu tên user trước dấu @.")
+			return fail(i18n.T("Thiếu tên user trước dấu @."))
 		}
 		if strings.Contains(user, ":") {
-			return fail("Không nhập mật khẩu ở đây. Chỉ nhập user@host:port, app sẽ hỏi mật khẩu sau.")
+			return fail(i18n.T("Không nhập mật khẩu ở đây. Chỉ nhập user@host:port, app sẽ hỏi mật khẩu sau."))
 		}
 	}
 
@@ -29,7 +31,7 @@ func ParseTarget(s string) (user, addr string, port int, err error) {
 	case strings.HasPrefix(s, "["):
 		host, rest, ok := strings.Cut(s[1:], "]")
 		if !ok || rest != "" && rest[0] != ':' {
-			return fail("Địa chỉ IPv6 không đúng. Ví dụ: root@[2001:db8::1]:22")
+			return fail(i18n.T("Địa chỉ IPv6 không đúng. Ví dụ: root@[2001:db8::1]:22"))
 		}
 		addr, v6 = host, true
 		if rest != "" {
@@ -44,21 +46,21 @@ func ParseTarget(s string) (user, addr string, port int, err error) {
 	if hasPort {
 		n, err := strconv.ParseUint(portText, 10, 16)
 		if err != nil || n == 0 {
-			return fail("Cổng không đúng. Cổng là số từ 1 đến 65535.")
+			return fail(i18n.T("Cổng không đúng. Cổng là số từ 1 đến 65535."))
 		}
 		port = int(n)
 	}
 	if v6 {
 		if ip, err := netip.ParseAddr(addr); err != nil || !ip.Is6() {
-			return fail("Địa chỉ IPv6 không đúng. Ví dụ: root@[2001:db8::1]:22")
+			return fail(i18n.T("Địa chỉ IPv6 không đúng. Ví dụ: root@[2001:db8::1]:22"))
 		}
 	}
 	if addr == "" {
-		return fail("Thiếu địa chỉ máy chủ. Ví dụ: root@203.0.113.10:22")
+		return fail(i18n.T("Thiếu địa chỉ máy chủ. Ví dụ: root@203.0.113.10:22"))
 	}
 	bad := func(r rune) bool { return r <= ' ' || r == 0x7f }
 	if strings.ContainsFunc(user+addr, bad) || strings.ContainsAny(addr, `/\`) || addr[0] == '-' {
-		return fail("Địa chỉ không đúng. Ví dụ: root@203.0.113.10:22")
+		return fail(i18n.T("Địa chỉ không đúng. Ví dụ: root@203.0.113.10:22"))
 	}
 	return user, addr, port, nil
 }

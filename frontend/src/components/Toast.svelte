@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { app } from '../lib/state.svelte';
 </script>
 
@@ -6,8 +7,8 @@
   {#if app.toast}
     {#key app.toast.id}
       <div class="toast">
-        <span>{app.toast.text}</span>
-        <button class="ghost" type="button" aria-label="Ẩn thông báo" onclick={() => (app.toast = null)}>
+        <span>{typeof app.toast.text === 'function' ? app.toast.text() : app.toast.text}</span>
+        <button class="ghost" type="button" aria-label={t('Ẩn thông báo')} onclick={() => (app.toast = null)}>
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" /></svg>
         </button>
       </div>

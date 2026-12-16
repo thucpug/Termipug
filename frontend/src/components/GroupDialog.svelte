@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { loadList } from '../lib/state.svelte';
   import type { GroupView } from '../lib/types';
   import Dialog from './Dialog.svelte';
@@ -35,28 +36,32 @@
   }
 </script>
 
-<Dialog title="Nhóm {group.name}" {onclose}>
+<Dialog title={t('Nhóm {0}', group.name)} {onclose}>
   {#if group.readOnly}
-    <p class="lead">{group.sharedBy || 'Một người'} chia sẻ nhóm này cho bạn, chỉ xem và kết nối.</p>
+    <p class="lead">
+      {group.sharedBy
+        ? t('{0} chia sẻ nhóm này cho bạn, chỉ xem và kết nối.', group.sharedBy)
+        : t('Một người chia sẻ nhóm này cho bạn, chỉ xem và kết nối.')}
+    </p>
     <div class="actions">
-      <button class="btn danger" type="button" onclick={onleave}>Rời nhóm</button>
-      <button class="btn" type="button" onclick={onclose}>Đóng</button>
+      <button class="btn danger" type="button" onclick={onleave}>{t('Rời nhóm')}</button>
+      <button class="btn" type="button" onclick={onclose}>{t('Đóng')}</button>
     </div>
   {:else}
     <form class="rename" onsubmit={rename}>
-      <label for="gd-name">Tên nhóm</label>
+      <label for="gd-name">{t('Tên nhóm')}</label>
       <div class="line">
         <input id="gd-name" class="input" bind:value={name} disabled={busy} autocomplete="off" aria-invalid={!!error} aria-describedby="gd-err" />
-        <button class="btn" type="submit" disabled={busy || !name.trim()}>Lưu tên</button>
+        <button class="btn" type="submit" disabled={busy || !name.trim()}>{t('Lưu tên')}</button>
       </div>
       <p class="err" id="gd-err" role="alert">{error}</p>
     </form>
     <p class="lead">
-      {group.shared ? `Đang chia sẻ với ${group.recipients.join(', ')}, chỉ xem và kết nối.` : 'Nhóm này chỉ mình bạn thấy.'}
+      {group.shared ? t('Đang chia sẻ với {0}, chỉ xem và kết nối.', group.recipients.join(', ')) : t('Nhóm này chỉ mình bạn thấy.')}
     </p>
     <div class="actions">
-      <button class="btn" type="button" onclick={onshare}>{group.shared ? 'Quản lý chia sẻ' : 'Chia sẻ nhóm'}</button>
-      <button class="btn danger" type="button" onclick={ondelete}>Xóa nhóm</button>
+      <button class="btn" type="button" onclick={onshare}>{group.shared ? t('Quản lý chia sẻ') : t('Chia sẻ nhóm')}</button>
+      <button class="btn danger" type="button" onclick={ondelete}>{t('Xóa nhóm')}</button>
     </div>
   {/if}
 </Dialog>

@@ -424,3 +424,60 @@ func TestStatusWaitsForStartup(t *testing.T) {
 		t.Errorf("%+v", st)
 	}
 }
+
+func TestAutoReconnect(t *testing.T) {
+	a, r := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	srv := startServer(t)
+	h := addHost(t, a, srv, testPass)
+	sid, err := a.OpenSession(h.ID, 90, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, n := r.waitState(t, 0, "hostkey")
+	_ = a.AnswerHostKey(sid, true)
+	_, n = r.waitState(t, n, "open")
+	srv.drop()
+	st, n := r.waitState(t, n, "lost")
+	if !st.Retry || st.StartedAt == 0 {
+		t.Fatalf("a dropped connection can be retried: %+v", st)
+	}
+	sessions := func() (c int) {
+		list, err := a.Logs()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list {
+			if e.Kind == "session" {
+				c++
+			}
+		}
+		return c
+	}
+
+	// While the VPS is down every try fails; the log is not filled with them.
+	res := a.sessions[sid].res
+	a.sessions[sid].res.host.Port = 1
+	_ = a.store.Update(func(d *model.Data) error { d.Hosts[0].Port = 1; d.Hosts[0].Touch(); return nil })
+	for range 3 {
+		if err := a.AutoReconnect(sid); err != nil {
+			t.Fatal(err)
+		}
+		if st, n = r.waitState(t, n, "lost"); !st.Retry || st.StartedAt != 0 {
+			t.Fatalf("refused: %+v", st)
+		}
+	}
+	if c := sessions(); c != 1 {
+		t.Fatalf("%d log entries after failed tries, want 1", c)
+	}
+	_ = a.store.Update(func(d *model.Data) error { d.Hosts[0].Port = res.host.Port; d.Hosts[0].Touch(); return nil })
+	if err := a.AutoReconnect(sid); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(t, n, "open")
+	if c := sessions(); c != 2 {
+		t.Fatalf("%d log entries after reconnecting, want 2", c)
+	}
+}

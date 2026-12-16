@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
   import Icon from './Icon.svelte';
 
   // A small modal on top of everything (native <dialog>: focus trap, Esc to close).
@@ -28,7 +29,7 @@
 >
   <div class="head">
     <h2 id="dlg-title">{title}</h2>
-    <button class="ghost icon-btn" type="button" aria-label="Đóng" onclick={onclose}><Icon name="close" size={17} /></button>
+    <button class="ghost icon-btn" type="button" aria-label={t('Đóng')} onclick={onclose}><Icon name="close" size={17} /></button>
   </div>
   {@render children()}
 </dialog>

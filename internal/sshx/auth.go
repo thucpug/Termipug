@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"golang.org/x/crypto/ssh"
+
+	"termipug/internal/i18n"
 )
 
 const (
@@ -32,7 +34,7 @@ type authenticator struct {
 	keyProblem string     // why the given key is not usable
 	password   string
 	havePw     bool
-	ask        func(reason string) (string, error)
+	ask        func(reason string, question bool) (string, error)
 	link       *link // current connection
 
 	rejected  map[string]bool // methods refused with the current credentials
@@ -70,7 +72,7 @@ func parseKey(pem []byte, passphrase string) (ssh.Signer, error) {
 	var missing *ssh.PassphraseMissingError
 	if errors.As(err, &missing) {
 		if passphrase == "" {
-			return nil, &failure{"Private key có passphrase nhưng chưa có passphrase để mở. Hãy nhập passphrase cho key này.", ErrAuth}
+			return nil, &failure{i18n.T("Private key có passphrase nhưng chưa có passphrase để mở. Hãy nhập passphrase cho key này."), ErrAuth}
 		}
 		signer, err = ssh.ParsePrivateKeyWithPassphrase(pem, []byte(passphrase))
 	}
@@ -78,9 +80,9 @@ func parseKey(pem []byte, passphrase string) (ssh.Signer, error) {
 	case err == nil:
 		return signer, nil
 	case errors.Is(err, x509.IncorrectPasswordError):
-		return nil, &failure{"Passphrase của private key không đúng. Hãy nhập lại passphrase cho key này.", ErrAuth}
+		return nil, &failure{i18n.T("Passphrase của private key không đúng. Hãy nhập lại passphrase cho key này."), ErrAuth}
 	}
-	return nil, &failure{"Không đọc được private key. Key phải ở định dạng OpenSSH hoặc PEM (RSA, ECDSA, Ed25519).", ErrAuth}
+	return nil, &failure{i18n.T("Không đọc được private key. Key phải ở định dạng OpenSSH hoặc PEM (RSA, ECDSA, Ed25519)."), ErrAuth}
 }
 
 // begin resets the per-connection state.
@@ -154,16 +156,16 @@ func (a *authenticator) choose(allowed []string) (string, error) {
 		if a.pwDone {
 			// The password was right; what failed is the step after it.
 			if !can(methodKeyboard) || a.questions >= maxQuestions {
-				return "", &failure{"Máy chủ từ chối bước xác thực thứ hai. Hãy kết nối lại và thử lần nữa.", ErrAuth}
+				return "", &failure{i18n.T("Máy chủ từ chối bước xác thực thứ hai. Hãy kết nối lại và thử lần nữa."), ErrAuth}
 			}
 			a.questions++
 			a.rejected[methodKeyboard], a.done[methodKeyboard] = false, false
 			continue
 		}
 		if a.prompts >= maxPasswordPrompts {
-			return "", &failure{a.keyProblem + "Đăng nhập bị từ chối. Kiểm tra lại user và mật khẩu.", ErrAuth}
+			return "", &failure{a.keyProblem + i18n.T("Đăng nhập bị từ chối. Kiểm tra lại user và mật khẩu."), ErrAuth}
 		}
-		pw, err := a.ask(a.reason())
+		pw, err := a.ask(a.reason(), false)
 		if err != nil {
 			return "", err
 		}
@@ -189,21 +191,21 @@ func (a *authenticator) reason() string {
 	who := printable(a.user, 60)
 	switch {
 	case a.havePw:
-		return a.keyProblem + "Mật khẩu không được chấp nhận. Nhập lại mật khẩu của " + who + "."
+		return a.keyProblem + i18n.T("Mật khẩu không được chấp nhận. Nhập lại mật khẩu của %s.", who)
 	case a.rejected[methodKey]:
-		return "Máy chủ không nhận private key này. Nhập mật khẩu của " + who + " để tiếp tục."
+		return i18n.T("Máy chủ không nhận private key này. Nhập mật khẩu của %s để tiếp tục.", who)
 	}
-	return a.keyProblem + "Nhập mật khẩu của " + who + "."
+	return a.keyProblem + i18n.T("Nhập mật khẩu của %s.", who)
 }
 
 func (a *authenticator) noPasswordLogin() error {
 	switch {
 	case a.keyProblem != "":
-		return &failure{a.keyProblem + "Máy chủ không cho đăng nhập bằng mật khẩu.", ErrAuth}
+		return &failure{a.keyProblem + i18n.T("Máy chủ không cho đăng nhập bằng mật khẩu."), ErrAuth}
 	case a.signer == nil:
-		return &failure{"Máy chủ chỉ cho đăng nhập bằng private key. Hãy chọn key cho host này.", ErrAuth}
+		return &failure{i18n.T("Máy chủ chỉ cho đăng nhập bằng private key. Hãy chọn key cho host này."), ErrAuth}
 	}
-	return &failure{"Máy chủ không nhận private key này. Kiểm tra user và cài public key của nó lên máy chủ.", ErrAuth}
+	return &failure{i18n.T("Máy chủ không nhận private key này. Kiểm tra user và cài public key của nó lên máy chủ."), ErrAuth}
 }
 
 // answerer answers one keyboard-interactive exchange: the first hidden question
@@ -220,10 +222,10 @@ func (a *authenticator) answerer() ssh.KeyboardInteractiveChallenge {
 				continue
 			}
 			if a.questions >= maxQuestions {
-				a.verdict = &failure{"Máy chủ hỏi quá nhiều câu khi đăng nhập.", ErrAuth}
+				a.verdict = &failure{i18n.T("Máy chủ hỏi quá nhiều câu khi đăng nhập."), ErrAuth}
 				return nil, a.verdict
 			}
-			v, err := a.ask("Máy chủ hỏi: " + printable(q, 120))
+			v, err := a.ask(i18n.T("Máy chủ hỏi: %s", printable(q, 120)), true)
 			if err != nil {
 				a.verdict = err
 				return nil, err

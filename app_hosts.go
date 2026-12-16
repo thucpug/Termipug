@@ -8,12 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"termipug/internal/i18n"
 	"termipug/internal/model"
 )
 
 const inboxPrefix = "inbox:"
 
-var errReadOnly = errors.New("Host này do người khác chia sẻ nên chỉ xem và kết nối được.")
+var errReadOnly = i18n.Error("Host này do người khác chia sẻ nên chỉ xem và kết nối được.")
 
 type HostView struct {
 	ID          string         `json:"id"`
@@ -28,6 +29,7 @@ type HostView struct {
 	OSManual    bool           `json:"osManual"`
 	Note        string         `json:"note"`
 	LegacyAlgos bool           `json:"legacyAlgos"`
+	ExpiresAt   string         `json:"expiresAt"`
 	LastUsed    int64          `json:"lastUsed"`
 	HasPassword bool           `json:"hasPassword"`
 	ReadOnly    bool           `json:"readOnly"`
@@ -48,6 +50,7 @@ type HostInput struct {
 	OSManual    bool           `json:"osManual"`
 	Note        string         `json:"note"`
 	LegacyAlgos bool           `json:"legacyAlgos"`
+	ExpiresAt   string         `json:"expiresAt"` // "2006-01-02" or empty
 }
 
 type GroupView struct {
@@ -131,7 +134,7 @@ func (a *App) hostView(h model.Host) HostView {
 	a.mu.Unlock()
 	return HostView{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, GroupID: h.GroupID, Auth: h.Auth,
 		KeyID: h.KeyID, OS: h.OS, OSManual: h.OSManual, Note: h.Note, LegacyAlgos: h.LegacyAlgos, LastUsed: used,
-		HasPassword: h.Password != ""}
+		ExpiresAt: h.ExpiresAt, HasPassword: h.Password != ""}
 }
 
 // find returns the live record with the given id, or nil.
@@ -155,40 +158,44 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 	in.Addr = strings.Trim(in.Addr, "[]")
 	switch {
 	case in.Addr == "":
-		return HostView{}, errors.New("Hãy nhập IP hoặc tên miền.")
+		return HostView{}, errors.New(i18n.T("Hãy nhập IP hoặc tên miền."))
 	case strings.ContainsAny(in.Addr, " \t\r\n/@"):
-		return HostView{}, errors.New("IP hoặc tên miền không hợp lệ. Chỉ nhập địa chỉ, không kèm user hay đường dẫn.")
+		return HostView{}, errors.New(i18n.T("IP hoặc tên miền không hợp lệ. Chỉ nhập địa chỉ, không kèm user hay đường dẫn."))
 	case in.User == "":
-		return HostView{}, errors.New("Hãy nhập user, ví dụ root.")
+		return HostView{}, errors.New(i18n.T("Hãy nhập user, ví dụ root."))
 	}
 	if in.Port == 0 {
 		in.Port = 22
 	}
 	if in.Port < 1 || in.Port > 65535 {
-		return HostView{}, errors.New("Port phải từ 1 đến 65535.")
+		return HostView{}, errors.New(i18n.T("Port phải từ 1 đến 65535."))
 	}
 	if in.Name == "" {
 		in.Name = in.Addr
 	}
+	in.ExpiresAt = strings.TrimSpace(in.ExpiresAt)
+	if _, err := time.Parse(time.DateOnly, in.ExpiresAt); in.ExpiresAt != "" && err != nil {
+		return HostView{}, errors.New(i18n.T("Ngày hết hạn không hợp lệ. Hãy chọn lại ngày."))
+	}
 	var saved model.Host
 	err := a.store.Update(func(d *model.Data) error {
 		if in.GroupID != "" && find(d.Groups, in.GroupID) == nil {
-			return errors.New("Nhóm này không còn nữa. Hãy chọn nhóm khác.")
+			return errors.New(i18n.T("Nhóm này không còn nữa. Hãy chọn nhóm khác."))
 		}
 		switch in.Auth {
 		case model.AuthPassword, model.AuthMachine:
 			in.KeyID = ""
 		case model.AuthVault:
 			if find(d.Keys, in.KeyID) == nil {
-				return errors.New("Hãy chọn một key trong vault.")
+				return errors.New(i18n.T("Hãy chọn một key trong vault."))
 			}
 		default:
-			return errors.New("Hãy chọn cách đăng nhập.")
+			return errors.New(i18n.T("Hãy chọn cách đăng nhập."))
 		}
 		h := find(d.Hosts, in.ID)
 		if h == nil {
 			if in.ID != "" {
-				return errors.New("Host này không còn nữa, có thể đã bị xóa ở máy khác.")
+				return errors.New(i18n.T("Host này không còn nữa, có thể đã bị xóa ở máy khác."))
 			}
 			d.Hosts = append(d.Hosts, model.Host{Meta: model.Meta{ID: model.NewID()}})
 			h = &d.Hosts[len(d.Hosts)-1]
@@ -207,7 +214,7 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 		}
 		h.Name, h.Addr, h.Port, h.User, h.GroupID = in.Name, in.Addr, in.Port, in.User, in.GroupID
 		h.Auth, h.KeyID, h.OS, h.OSManual = in.Auth, in.KeyID, in.OS, in.OSManual
-		h.Note, h.LegacyAlgos = in.Note, in.LegacyAlgos
+		h.Note, h.LegacyAlgos, h.ExpiresAt = in.Note, in.LegacyAlgos, in.ExpiresAt
 		h.Touch()
 		saved = *h
 		return nil
@@ -239,10 +246,11 @@ func (a *App) DuplicateHost(id string) (HostView, error) {
 	err := a.store.Update(func(d *model.Data) error {
 		h := find(d.Hosts, id)
 		if h == nil {
-			return errors.New("Host này không còn nữa.")
+			return errors.New(i18n.T("Host này không còn nữa."))
 		}
 		c = *h
-		c.ID, c.Name = model.NewID(), h.Name+" (bản sao)"
+		c.ID, c.Name = model.NewID(), i18n.T("%s (bản sao)", h.Name)
+		c.ExpiresAt = "" // another VPS, another rental
 		c.Touch()
 		d.Hosts = append(d.Hosts, c)
 		return nil
@@ -261,7 +269,7 @@ func (a *App) RevealPassword(id string) (string, error) {
 func (a *App) SaveGroup(id, name string) (GroupView, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return GroupView{}, errors.New("Hãy nhập tên nhóm.")
+		return GroupView{}, errors.New(i18n.T("Hãy nhập tên nhóm."))
 	}
 	if strings.HasPrefix(id, inboxPrefix) {
 		return GroupView{}, errReadOnly
@@ -270,13 +278,13 @@ func (a *App) SaveGroup(id, name string) (GroupView, error) {
 	err := a.store.Update(func(d *model.Data) error {
 		for _, g := range d.Groups {
 			if !g.Deleted && g.ID != id && strings.EqualFold(g.Name, name) {
-				return errors.New("Đã có nhóm tên này.")
+				return errors.New(i18n.T("Đã có nhóm tên này."))
 			}
 		}
 		g := find(d.Groups, id)
 		if g == nil {
 			if id != "" {
-				return errors.New("Nhóm này không còn nữa.")
+				return errors.New(i18n.T("Nhóm này không còn nữa."))
 			}
 			d.Groups = append(d.Groups, model.Group{Meta: model.Meta{ID: model.NewID()}})
 			g = &d.Groups[len(d.Groups)-1]
@@ -314,7 +322,7 @@ func (a *App) DeleteGroup(id string) error {
 	return a.store.Update(func(d *model.Data) error {
 		if s := find(d.Shares, id); s != nil {
 			if len(s.Recipients) > 0 {
-				return errors.New("Nhóm này đang được chia sẻ. Hãy ngừng chia sẻ trước khi xóa.")
+				return errors.New(i18n.T("Nhóm này đang được chia sẻ. Hãy ngừng chia sẻ trước khi xóa."))
 			}
 			s.Deleted = true // left over from an invitation that failed
 			s.Touch()
@@ -350,7 +358,7 @@ func (a *App) resolveHost(id string) (resolved, error) {
 			inID, hostID, _ := strings.Cut(rest, ":")
 			in := find(d.Inboxes, inID)
 			if in == nil {
-				return errors.New("Nhóm này không còn được chia sẻ với bạn.")
+				return errors.New(i18n.T("Nhóm này không còn được chia sẻ với bạn."))
 			}
 			for _, h := range in.Payload.Hosts {
 				if h.ID == hostID {
@@ -364,14 +372,14 @@ func (a *App) resolveHost(id string) (resolved, error) {
 			r.host = *h
 		}
 		if r.host.ID == "" {
-			return errors.New("Host này không còn nữa, có thể đã bị xóa.")
+			return errors.New(i18n.T("Host này không còn nữa, có thể đã bị xóa."))
 		}
 		if r.host.Auth == model.AuthVault {
 			if k := find(keys, r.host.KeyID); k != nil {
 				c := *k
 				r.key = &c
 			} else {
-				return errors.New("Key của host này không còn trong vault. Hãy sửa host và chọn cách đăng nhập khác.")
+				return errors.New(i18n.T("Key của host này không còn trong vault. Hãy sửa host và chọn cách đăng nhập khác."))
 			}
 		}
 		// A key the user trusted themselves replaces the shared one of that type.

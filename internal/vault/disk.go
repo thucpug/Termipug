@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"termipug/internal/i18n"
 )
 
 const (
@@ -25,15 +27,15 @@ const (
 func (s *Store) readFile() ([]byte, *vaultFile, error) {
 	f, err := os.Open(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, &kindError{fs.ErrNotExist, "Chưa có vault trên máy này."}
+		return nil, nil, &kindError{fs.ErrNotExist, i18n.Error("Chưa có vault trên máy này.")}
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("Không mở được file vault: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", i18n.T("Không mở được file vault"), err)
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("Không đọc được file vault: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", i18n.T("Không đọc được file vault"), err)
 	}
 	vf, err := parseFile(raw)
 	if err != nil {
@@ -46,15 +48,15 @@ func (s *Store) readFile() ([]byte, *vaultFile, error) {
 // backed up first; the copy in memory is used because it is known to be good.
 func (s *Store) writeFile(raw, old []byte, oldID string) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return fmt.Errorf("Không tạo được thư mục dữ liệu: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("Không tạo được thư mục dữ liệu"), err)
 	}
 	if old != nil {
 		if err := s.backup(old, oldID); err != nil {
-			return fmt.Errorf("Không ghi được bản sao lưu nên chưa lưu thay đổi: %w", err)
+			return fmt.Errorf("%s: %w", i18n.T("Không ghi được bản sao lưu nên chưa lưu thay đổi"), err)
 		}
 	}
 	if err := replaceFile(s.path(), raw); err != nil {
-		return fmt.Errorf("Không ghi được file vault, dữ liệu cũ vẫn giữ nguyên: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("Không ghi được file vault, dữ liệu cũ vẫn giữ nguyên"), err)
 	}
 	return nil
 }

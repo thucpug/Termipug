@@ -41,8 +41,8 @@ func TestRender(t *testing.T) {
 		{"osc split", []string{"\x1b]0;ti", "tle\x07", "x"}, "x"},
 		{"st split", []string{"\x1b]0;t\x1b", "\\x"}, "x"},
 		{"alt screen", []string{"$ vim a\r\n\x1b[?1049h\x1b[Hfile content\r\n~\r\n\x1b[?1049l$ ok\r\n"},
-			"$ vim a\n" + altScreenNote + "\n$ ok"},
-		{"alt screen 47", []string{"x\x1b[?47hhidden\x1b[?47ly"}, "x\n" + altScreenNote + "\ny"},
+			"$ vim a\n" + altScreenNote() + "\n$ ok"},
+		{"alt screen 47", []string{"x\x1b[?47hhidden\x1b[?47ly"}, "x\n" + altScreenNote() + "\ny"},
 		{"trailing spaces", []string{"a   \r\nb"}, "a\nb"},
 	}
 	for _, c := range cases {
@@ -81,19 +81,19 @@ func TestRenderCap(t *testing.T) {
 	}
 	r.Write([]byte("cuối cùng"))
 	out := r.String()
-	if !strings.HasPrefix(out, truncatedNote+"\n") {
+	if !strings.HasPrefix(out, truncatedNote()+"\n") {
 		t.Fatalf("missing truncation note: %q", out[:80])
 	}
 	if !strings.HasSuffix(out, "cuối cùng") {
 		t.Fatal("lost the end of the text")
 	}
-	if len(out) > readCap+len(truncatedNote)+1 {
+	if len(out) > readCap+len(truncatedNote())+1 {
 		t.Fatalf("text too long: %d", len(out))
 	}
 	if !utf8.ValidString(out) {
 		t.Fatal("invalid UTF-8 after cut")
 	}
-	body := strings.TrimPrefix(out, truncatedNote+"\n")
+	body := strings.TrimPrefix(out, truncatedNote()+"\n")
 	if !strings.HasPrefix(body, strings.Repeat("ă", 50)+"\n") {
 		t.Fatal("cut is not on a line boundary")
 	}

@@ -45,6 +45,7 @@ type Host struct {
 	OSManual    bool     `json:"osManual,omitempty"` // true: the user picked OS, do not overwrite
 	Note        string   `json:"note,omitempty"`
 	LegacyAlgos bool     `json:"legacyAlgos,omitempty"`
+	ExpiresAt   string   `json:"expiresAt,omitempty"` // rental end as a calendar date "2006-01-02"; empty = unknown
 }
 
 type Group struct {
@@ -113,6 +114,9 @@ type Settings struct {
 	UpdatedAt    int64  `json:"updatedAt"`
 	FontFamily   string `json:"fontFamily"`
 	FontSize     int    `json:"fontSize"`
+	TermTheme    string `json:"termTheme,omitempty"`   // empty = Termipug's own colours
+	NoSuggest    bool   `json:"noSuggest,omitempty"`   // turns command suggestions off
+	NoHighlight  bool   `json:"noHighlight,omitempty"` // leaves addresses and errors uncoloured
 	CopyOnSelect bool   `json:"copyOnSelect"`
 	LogOutput    bool   `json:"logOutput"`
 	LogKeepDays  int    `json:"logKeepDays"`          // 0 = keep forever

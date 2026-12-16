@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"termipug/internal/i18n"
 )
 
 // Handler receives what happens in a Session. Calls come from background
@@ -41,6 +43,7 @@ type Session struct {
 	mu         sync.Mutex
 	cols, rows int
 	shell      *ssh.Session // nil until open and after the end
+	client     *ssh.Client  // the same; for Exec
 	stdin      io.Writer
 
 	writing, resizing sync.Mutex // keep concurrent calls in order
@@ -55,7 +58,7 @@ func Dial(ctx context.Context, t Target, cols, rows int, h Handler) *Session {
 	go func() {
 		err := s.serve(t)
 		s.mu.Lock()
-		s.shell, s.stdin = nil, nil
+		s.shell, s.stdin, s.client = nil, nil, nil
 		s.mu.Unlock()
 		if s.ctx.Err() != nil {
 			err = nil // ended from this side, whatever it broke on the way
@@ -73,7 +76,7 @@ func (s *Session) serve(t Target) error {
 	var cols, rows int
 	c, err := connect(s.ctx, t, s.h, func(cl *ssh.Client) (err error) {
 		if shell, err = cl.NewSession(); err != nil {
-			return &failure{"Máy chủ không cho mở phiên mới.", nil}
+			return &failure{i18n.T("Máy chủ không cho mở phiên mới."), nil}
 		}
 		shell.Stdout, shell.Stderr = s.out, s.out
 		if stdin, err = shell.StdinPipe(); err != nil {
@@ -84,10 +87,10 @@ func (s *Session) serve(t Target) error {
 		s.mu.Unlock()
 		modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.IUTF8: 1, ssh.TTY_OP_ISPEED: 38400, ssh.TTY_OP_OSPEED: 38400}
 		if err = shell.RequestPty("xterm-256color", rows, cols, modes); err != nil {
-			return &failure{"Máy chủ không cấp terminal (PTY) cho user này.", nil}
+			return &failure{i18n.T("Máy chủ không cấp terminal (PTY) cho user này."), nil}
 		}
 		if err = shell.Shell(); err != nil {
-			return &failure{"Máy chủ không cho user này mở shell.", nil}
+			return &failure{i18n.T("Máy chủ không cho user này mở shell."), nil}
 		}
 		return nil
 	})
@@ -104,7 +107,7 @@ func (s *Session) serve(t Target) error {
 	})()
 
 	s.mu.Lock()
-	s.shell, s.stdin = shell, stdin
+	s.shell, s.stdin, s.client = shell, stdin, c.Client
 	resized := cols != s.cols || rows != s.rows
 	s.mu.Unlock()
 	if resized {
@@ -145,9 +148,9 @@ func (s *Session) serve(t Target) error {
 	case !errors.As(err, &noStatus):
 		return nil
 	case lost.Load():
-		return &failure{"Mất kết nối: máy chủ không còn phản hồi. Kiểm tra mạng rồi kết nối lại.", ErrTimeout}
+		return &failure{i18n.T("Mất kết nối: máy chủ không còn phản hồi. Kiểm tra mạng rồi kết nối lại."), ErrTimeout}
 	case dropped:
-		return &failure{"Mất kết nối tới máy chủ. Kiểm tra mạng rồi kết nối lại.", ErrUnreachable}
+		return &failure{i18n.T("Mất kết nối tới máy chủ. Kiểm tra mạng rồi kết nối lại."), ErrUnreachable}
 	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"termipug/internal/i18n"
 	"termipug/internal/logs"
 	"termipug/internal/model"
 	"termipug/internal/sshkey"
@@ -53,7 +54,7 @@ func (a *App) MachineKey() (MachineKey, error) { return machineView(sshkey.Machi
 func (a *App) CreateMachineKey(comment, passphrase string) (MachineKey, error) {
 	v, err := machineView(sshkey.CreateMachine(strings.TrimSpace(comment), passphrase))
 	if err == nil {
-		a.event(logs.Kind("vault"), "Tạo SSH key cho máy này", v.SHA256, true)
+		a.event(logs.Kind("vault"), i18n.T("Tạo SSH key cho máy này"), v.SHA256, true)
 	}
 	return v, err
 }
@@ -98,7 +99,7 @@ func (a *App) addKey(pem []byte, name, passphrase string) (KeyView, error) {
 	err = a.store.Update(func(d *model.Data) error {
 		for _, old := range d.Keys {
 			if !old.Deleted && old.Fingerprint == k.Fingerprint {
-				return errors.New("Key này đã có trong vault với tên " + old.Name + ".")
+				return errors.New(i18n.T("Key này đã có trong vault với tên %s.", old.Name))
 			}
 		}
 		d.Keys = append(d.Keys, k)
@@ -141,28 +142,28 @@ func (a *App) SaveMachineKeyToVault(passphrase string) (KeyView, error) {
 	if err != nil {
 		return KeyView{}, err
 	}
-	name := "Key máy này"
+	name := i18n.T("Key máy này")
 	if host, err := os.Hostname(); err == nil {
-		name = "Key máy " + host
+		name = i18n.T("Key máy %s", host)
 	}
 	return a.addKey(pem, name, passphrase)
 }
 
 func (a *App) ImportKey(name, passphrase string) (KeyView, error) {
-	path, err := a.ask.open("Chọn file private key")
+	path, err := a.ask.open(i18n.T("Chọn file private key"))
 	if err != nil || path == "" {
 		return KeyView{}, err
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return KeyView{}, errors.New("Không đọc được file key.")
+		return KeyView{}, errors.New(i18n.T("Không đọc được file key."))
 	}
 	if st.Size() > 64<<10 {
-		return KeyView{}, errors.New("File này quá lớn, không phải private key.")
+		return KeyView{}, errors.New(i18n.T("File này quá lớn, không phải private key."))
 	}
 	pem, err := os.ReadFile(path)
 	if err != nil {
-		return KeyView{}, errors.New("Không đọc được file key.")
+		return KeyView{}, errors.New(i18n.T("Không đọc được file key."))
 	}
 	return a.addKey(pem, name, passphrase)
 }
@@ -174,7 +175,7 @@ func (a *App) DeleteKey(id string) error {
 			return nil
 		}
 		if keyView(d, *k).UsedBy > 0 {
-			return errors.New("Key này đang được dùng. Hãy đổi cách đăng nhập của các host đó trước.")
+			return errors.New(i18n.T("Key này đang được dùng. Hãy đổi cách đăng nhập của các host đó trước."))
 		}
 		k.Deleted = true
 		k.Touch()
@@ -189,7 +190,7 @@ func (a *App) InstallKey(hostID, keyID string) error {
 		return err
 	}
 	if len(r.known) == 0 {
-		return errors.New("Hãy mở " + r.host.Name + " một lần để xác nhận fingerprint, rồi cài key.")
+		return errors.New(i18n.T("Hãy mở %s một lần để xác nhận fingerprint, rồi cài key.", r.host.Name))
 	}
 	var public string
 	if keyID == "machine" {
@@ -198,14 +199,14 @@ func (a *App) InstallKey(hostID, keyID string) error {
 			return err
 		}
 		if !info.Exists {
-			return errors.New("Máy này chưa có SSH key.")
+			return errors.New(i18n.T("Máy này chưa có SSH key."))
 		}
 		public = info.Public
 	} else {
 		err = a.store.View(func(d *model.Data) error {
 			k := find(d.Keys, keyID)
 			if k == nil {
-				return errors.New("Key này không còn trong vault.")
+				return errors.New(i18n.T("Key này không còn trong vault."))
 			}
 			public = k.Public
 			return nil
@@ -217,7 +218,7 @@ func (a *App) InstallKey(hostID, keyID string) error {
 	pass := a.cachedPassphrase()
 	if r.host.Auth == model.AuthMachine && pass == "" {
 		if info, err := sshkey.Machine(); err == nil && info.Encrypted { // nothing here can ask for it
-			return errors.New("Key của máy này có mật khẩu. Hãy mở " + r.host.Name + " một lần để nhập mật khẩu đó, rồi cài key.")
+			return errors.New(i18n.T("Key của máy này có mật khẩu. Hãy mở %s một lần để nhập mật khẩu đó, rồi cài key.", r.host.Name))
 		}
 	}
 	t, err := a.target(r, pass)
@@ -228,11 +229,11 @@ func (a *App) InstallKey(hostID, keyID string) error {
 	defer cancel()
 	cmd, stdin := sshkey.InstallCommand(public)
 	_, err = sshx.Run(ctx, t, silent{}, cmd, stdin)
-	res := "Đã cài key"
+	res := i18n.T("Đã cài key")
 	if err != nil {
 		res = err.Error()
 	}
-	a.event(logs.Kind("session"), "Cài key lên "+r.host.Name, res, err == nil)
+	a.event(logs.Kind("session"), i18n.T("Cài key lên %s", r.host.Name), res, err == nil)
 	return err
 }
 

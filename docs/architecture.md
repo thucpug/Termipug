@@ -109,6 +109,7 @@ func (s *Session) Write(p []byte) error
 func (s *Session) Resize(cols, rows int) error
 func (s *Session) Ack(n int)            // giao diện đã vẽ n byte; quá 1 MiB chưa ack thì ngừng đọc
 func (s *Session) Latency() time.Duration
+func (s *Session) Exec(ctx context.Context, cmd string, stdin io.Reader) (stdout []byte, err error) // chạy lệnh trên kết nối đang mở, kênh riêng, không PTY, không đăng nhập lại; stdout tối đa 1 MiB
 func (s *Session) Close()
 
 func Run(ctx context.Context, t Target, h Handler, cmd string, stdin []byte) (out []byte, err error) // lệnh đơn, dùng để cài key
@@ -121,6 +122,7 @@ var ErrAuth, ErrHostKeyRejected, ErrTimeout, ErrRefused, ErrUnreachable error
 - Keepalive 30 giây, hỏng 3 lần thì coi là mất kết nối. Timeout kết nối 15 giây.
 - Thử key trước, rồi password, rồi keyboard-interactive bằng cùng mật khẩu.
 - PTY `xterm-256color`. Nhận diện distro chạy ở session riêng sau khi shell đã mở, lỗi thì bỏ qua.
+- `Exec` giới hạn lượng dữ liệu đang trên đường theo độ trễ đo được, để phím gõ trong shell cùng kết nối không phải chờ sau file đang tải lên. Lệnh bị cắt giữa chừng chỉ thấy hết dữ liệu vào, nên phải tự nhận ra dữ liệu chưa đủ.
 
 ## internal/sshkey
 
@@ -163,7 +165,8 @@ func (r *Recorder) End(ok bool, result string) error
 Wails sinh binding vào `frontend/wailsjs`. Frontend chỉ gọi qua `frontend/src/lib/api.ts`; khi không có `window.go` (chạy trong trình duyệt) file này dùng dữ liệu giả.
 
 ```go
-Status() Status                                   // {state:"new"|"locked"|"open", sync:SyncState, version}
+Status() Status                                   // {state:"new"|"locked"|"open", sync:SyncState, version, lang:"vi"|"en"|""}
+SetLanguage(lang string) error
 CreateVault(password string, remember bool) (string, error)   // trả mã khôi phục
 Unlock(secret string, recovery, remember bool) error
 Lock() error
@@ -173,9 +176,9 @@ NewRecoveryCode(password string) (string, error)
 SaveRecoveryFile(code string) error               // hộp thoại lưu file
 
 List() HostList                                   // {groups:[GroupView], hosts:[HostView]}
-SaveHost(in HostInput) (HostView, error)          // password null = giữ nguyên
+SaveHost(in HostInput) (HostView, error)          // password null = giữ nguyên; expiresAt sai dạng thì báo lỗi
 DeleteHost(id string) error
-DuplicateHost(id string) (HostView, error)
+DuplicateHost(id string) (HostView, error)        // không chép expiresAt
 RevealPassword(id string) (string, error)
 SaveGroup(id, name string) (GroupView, error)     // id rỗng = tạo mới
 ReorderGroups(ids []string) error                 // thứ tự nhóm, đồng bộ theo cài đặt
@@ -195,6 +198,7 @@ DeleteKnownHost(id string) error
 OpenSession(hostID string, cols, rows int) (string, error)   // trả session id
 OpenQuick(target string, cols, rows int) (string, error)     // "user@host:port"
 Reconnect(sid string, cols, rows int) error
+AutoReconnect(sid string) error                              // app tự nối lại; chỉ ghi log khi vào được
 SessionInput(sid, b64 string) error
 SessionResize(sid string, cols, rows int) error
 SessionAck(sid string, n int)
@@ -203,9 +207,16 @@ AnswerHostKey(sid string, trust bool) error
 AnswerPassword(sid, password string, save, ok bool) error
 SaveQuickHost(sid, name string) (HostView, error)
 
+PrepareUpload(sid string, paths []string) (UploadPlan, error)  // tìm thư mục shell đang đứng; không ghi gì
+StartUpload(sid string, paths []string, dir string, overwrite bool) (string, error) // trả upload id, chạy nền; mỗi phiên một lượt
+CancelUpload(id string)
+
 Logs() []LogView
 ReadLog(id string) (string, error)
 ExportLog(id string) error
+CommandHistory() []HistoryEntry                  // {cmd, host}, cũ nhất trước; mã hóa, chỉ trên máy này
+AddCommand(hostID, cmd string)
+ClearHistory() error
 GetSettings() Settings
 SaveSettings(s Settings) error
 OpenDataFolder() error
@@ -215,14 +226,15 @@ ExportBackup() error
 Kiểu trả về (JSON camelCase):
 
 ```ts
-type HostView = { id; name; addr; port; user; groupId; auth; keyId; os; osManual; note; legacyAlgos; lastUsed; hasPassword; readOnly; sharedBy }
-type HostInput = { id; name; addr; port; user; groupId; auth; keyId; password: string|null; os; osManual; note; legacyAlgos }
+type HostView = { id; name; addr; port; user; groupId; auth; keyId; os; osManual; note; legacyAlgos; expiresAt; lastUsed; hasPassword; readOnly; sharedBy }
+type HostInput = { id; name; addr; port; user; groupId; auth; keyId; password: string|null; os; osManual; note; legacyAlgos; expiresAt }
 type GroupView = { id; name; count; shared: boolean; recipients: string[]; readOnly; sharedBy }
 type MachineKey = { exists; path; type; comment; public; sha256; md5; encrypted; createdAt }
 type KeyView = { id; name; type; public; fingerprint; usedBy: number }
 type KnownHostView = { id; addr; hostName; type; fingerprint; addedAt }
 type LogView = { id; kind; title; target; start; end; ok; result; hasOutput }
-type Settings = { fontFamily; fontSize; copyOnSelect; logOutput; logKeepDays; remember; dataPath }
+type Settings = { fontFamily; fontSize; termTheme; noSuggest; noHighlight; copyOnSelect; logOutput; logKeepDays; remember; dataPath }
+type UploadPlan = { dir; guessed; writable; files; bytes; existing: string[] }   // guessed: không chắc là thư mục của shell
 type SyncState = { state: "off"|"idle"|"syncing"|"offline"|"error"; email; lastSync; message }
 ```
 
@@ -231,7 +243,8 @@ Sự kiện Go gửi sang giao diện:
 | Tên | Dữ liệu |
 |---|---|
 | `session:data` | `{sid, b64}` |
-| `session:state` | `{sid, state, message, hostKey?, startedAt?, canSave?}`; `state`: `connecting`, `hostkey`, `hostkey-changed`, `password`, `open`, `closed`, `lost` |
+| `session:state` | `{sid, state, message, hostKey?, startedAt?, canSave?, retry?}`; `state`: `connecting`, `hostkey`, `hostkey-changed`, `password`, `open`, `closed`, `lost` |
+| `upload:state` | `{id, sid, name, done, total, files, filesDone, state, message}`; `state`: `running`, `done`, `error`, `cancelled`; tối đa 10 lần mỗi giây |
 | `session:latency` | `{sid, ms}` mỗi 30 giây |
 | `hosts:changed` | không có; giao diện gọi lại `List()` |
 | `sync:state` | `SyncState` |
@@ -241,8 +254,16 @@ Sự kiện Go gửi sang giao diện:
 - Sự kiện của một `sid` có thể tới trước khi `OpenSession` trả về, nên giao diện giữ tạm rồi phát lại.
 - `lost` không có `startedAt` nghĩa là chưa từng vào được: tiêu đề là "Không kết nối được", không phải "Mất kết nối".
 - `password` cũng dùng để hỏi mật khẩu của key máy này; `message` nói rõ đang hỏi gì, và khi đó `canSave` là false.
+- `expiresAt` là ngày hết hạn thuê VPS, dạng lịch `YYYY-MM-DD` không có giờ hay múi giờ, rỗng = không biết. Gửi lại nguyên host (`toInput`) thì giữ ngày; rỗng là xóa ngày. Không đi vào file chia sẻ, như ghi chú. Giao diện đếm ngày theo ngày của máy (`frontend/src/lib/expiry.ts`): còn ≤ 30 ngày thì thẻ host ghi "còn N ngày", ≤ 7 ngày hoặc quá hạn thì đổi màu cảnh báo và có dòng nhắc trên danh sách.
 - Host nhận từ người khác có id dạng `inbox:<inboxId>:<hostId>`, nhóm có id `inbox:<inboxId>`.
 - `Lock()` cũng quên máy này: lần sau phải nhập mật khẩu chính.
+
+### Kéo thả file vào terminal
+
+- Trên Windows, Wails lấy đường dẫn từ sự kiện `drop` của trang (`postMessageWithAdditionalObjects`), nên chỉ bật `EnableFileDrop`. `DisableWebViewDrop` tắt luôn sự kiện đó, không có đường dẫn nào. Việc không để webview mở file vừa thả do `frontend/src/lib/drop.svelte.ts` lo, từ trước khi app vẽ. Chỉ phần tử có `data-drop` nhận file.
+- `app_upload.go` gửi script cho `sh` qua stdin (dòng lệnh chỉ có số byte), nên tên file không bao giờ đi qua shell đăng nhập.
+- Thư mục đích: trong `/proc`, tìm tiến trình con có terminal của tiến trình sshd chung, lấy cwd của nhóm đang ở foreground. Gặp tmux, sudo, docker, ssh, tiến trình của user khác hoặc không có `/proc` thì `guessed = true`.
+- File đi thành một luồng tar vào `.termipug-<id>` ngay trong thư mục đích, đủ hết mới đổi tên vào chỗ. Hủy hoặc mất kết nối thì VPS tự xóa thư mục tạm đó. Ghi đè giữ quyền và chủ của file cũ; thư mục trùng tên được gộp.
 
 ### Google
 

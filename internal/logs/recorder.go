@@ -6,6 +6,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"termipug/internal/i18n"
 )
 
 // Limits of the recorder. Variables so tests can shorten the interval.
@@ -16,7 +18,13 @@ var (
 	maxChunk            = 1 << 20 // largest chunk record
 )
 
-const capNote = "[Phần còn lại của phiên không được ghi vì đã vượt quá 20 MiB.]"
+// capMarker is written into the file in place of the note, so that Read shows
+// capNote in the language of the moment.
+const capMarker = "\x00capped"
+
+func capNote() string {
+	return i18n.T("[Phần còn lại của phiên không được ghi vì đã vượt quá 20 MiB.]")
+}
 
 // Recorder records the output of one session. Write only copies into a
 // buffer; a background goroutine writes the buffer to disk about every
@@ -65,12 +73,12 @@ func (l *Log) Begin(title, hostID, target string, withOutput bool) (*Recorder, e
 	if _, err := f.Write(buf); err != nil {
 		f.Close()
 		os.Remove(l.path(id))
-		return nil, fmt.Errorf("không ghi được nhật ký: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("không ghi được nhật ký"), err)
 	}
 	r := &Recorder{
 		log: l, id: id, fid: fid, output: withOutput,
 		entry: Entry{ID: id, Kind: KindSession, Title: title, HostID: hostID, Target: target,
-			Start: start, Result: ResultRunning, HasOutput: withOutput},
+			Start: start, Result: ResultRunning(), HasOutput: withOutput},
 		kick: make(chan struct{}, 1),
 		stop: make(chan struct{}),
 		done: make(chan struct{}),
@@ -128,7 +136,7 @@ func (r *Recorder) End(ok bool, result string) error {
 	delete(r.log.active, r.id)
 	r.log.mu.Unlock()
 	if r.lastErr != nil {
-		return fmt.Errorf("không ghi được nhật ký phiên: %w", r.lastErr)
+		return fmt.Errorf("%s: %w", i18n.T("không ghi được nhật ký phiên"), r.lastErr)
 	}
 	return nil
 }
@@ -181,7 +189,7 @@ func (r *Recorder) flush() {
 	}
 	if capped && !r.noted {
 		r.noted = true
-		r.writeFrame(typeNote, timedPayload(t, []byte(capNote)))
+		r.writeFrame(typeNote, timedPayload(t, []byte(capMarker)))
 	}
 }
 

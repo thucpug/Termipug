@@ -1,32 +1,39 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { win } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { app, closeTab, go, moveTab, type Tab } from '../lib/state.svelte';
   import { sortable } from '../lib/sortable';
+  import { themeOf } from '../lib/themes';
   import DistroLogo from './DistroLogo.svelte';
   import Icon from './Icon.svelte';
+  import LangSwitch from './LangSwitch.svelte';
   import Pug from './Pug.svelte';
 
   // The frameless window's title bar: drag region, tabs, sync state, window buttons.
   let { simple = false }: { simple?: boolean } = $props();
 
-  const SYNC: Record<string, { icon: string; color: string; text: string }> = {
-    off: { icon: 'cloud', color: '#A3A6AE', text: 'Chưa bật đồng bộ' },
-    idle: { icon: 'cloudok', color: '#7CC4D8', text: 'Đã đồng bộ' },
-    syncing: { icon: 'cloudsync', color: '#7CC4D8', text: 'Đang đồng bộ' },
-    offline: { icon: 'cloudoff', color: '#F2A184', text: 'Mất mạng, sẽ đồng bộ sau' },
-    error: { icon: 'cloudwarn', color: '#F2A184', text: 'Lỗi đồng bộ' },
-    foreign: { icon: 'cloudwarn', color: '#F2A184', text: 'Drive có danh sách khác' },
-  };
-  const sync = $derived(SYNC[app.sync.state] ?? SYNC.off);
+  // A function, so the text follows the language.
+  const SYNC = (): Record<string, { icon: string; color: string; text: string }> => ({
+    off: { icon: 'cloud', color: '#A3A6AE', text: t('Chưa bật đồng bộ') },
+    idle: { icon: 'cloudok', color: '#7CC4D8', text: t('Đã đồng bộ') },
+    syncing: { icon: 'cloudsync', color: '#7CC4D8', text: t('Đang đồng bộ') },
+    offline: { icon: 'cloudoff', color: '#F2A184', text: t('Mất mạng, sẽ đồng bộ sau') },
+    error: { icon: 'cloudwarn', color: '#F2A184', text: t('Lỗi đồng bộ') },
+    foreign: { icon: 'cloudwarn', color: '#F2A184', text: t('Drive có danh sách khác') },
+  });
+  const sync = $derived.by(() => {
+    const all = SYNC();
+    return all[app.sync.state] ?? all.off;
+  });
 
-  function osOf(t: Tab): string {
-    return (t.hostId && app.hostById(t.hostId)?.os) || t.os;
+  function osOf(tab: Tab): string {
+    return (tab.hostId && app.hostById(tab.hostId)?.os) || tab.os;
   }
 
-  function attention(t: Tab): string {
-    if (t.state === 'lost') return 'Mất kết nối';
-    if (t.state === 'hostkey' || t.state === 'hostkey-changed' || t.state === 'password') return 'Cần bạn trả lời';
+  function attention(tab: Tab): string {
+    if (tab.state === 'lost') return t('Mất kết nối');
+    if (tab.state === 'hostkey' || tab.state === 'hostkey-changed' || tab.state === 'password') return t('Cần bạn trả lời');
     return '';
   }
 
@@ -48,7 +55,7 @@
       e.preventDefault();
       return;
     }
-    const keys = ['hosts', ...app.tabs.map((t) => t.key)];
+    const keys = ['hosts', ...app.tabs.map((x) => x.key)];
     const i = keys.indexOf(app.active);
     const n = keys[(i + (e.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length];
     app.active = n;
@@ -68,7 +75,7 @@
       use:sortable={sort}
       data-axis="x"
       role="tablist"
-      aria-label="Tab đang mở"
+      aria-label={t('Tab đang mở')}
       tabindex="-1"
       onkeydown={tabKey}
     >
@@ -79,27 +86,27 @@
         role="tab"
         aria-selected={app.active === 'hosts'}
         tabindex={app.active === 'hosts' ? 0 : -1}
-        onclick={() => (app.active === 'hosts' ? go('hosts') : (app.active = 'hosts'))}>Hosts</button
+        onclick={() => (app.active === 'hosts' ? go('hosts') : (app.active = 'hosts'))}>{t('Hosts')}</button
       >
-      {#each app.tabs as t (t.key)}
-        {@const on = app.active === t.key}
-        {@const att = attention(t)}
-        <div class="tab term" class:on data-sort>
+      {#each app.tabs as tab (tab.key)}
+        {@const on = app.active === tab.key}
+        {@const att = attention(tab)}
+        <div class="tab term" class:on data-sort style:background={on && tab.state === 'open' ? themeOf(app.settings?.termTheme).background : undefined}>
           <button
-            id="tab-{t.key}"
+            id="tab-{tab.key}"
             class="tab-main"
             role="tab"
             aria-selected={on}
             tabindex={on ? 0 : -1}
-            title={t.target}
-            onclick={() => (app.active = t.key)}
-            onauxclick={(e) => e.button === 1 && closeTab(t)}
+            title={tab.target}
+            onclick={() => (app.active = tab.key)}
+            onauxclick={(e) => e.button === 1 && closeTab(tab)}
           >
-            <DistroLogo os={osOf(t)} tile={false} size={14} />
-            <span class="name">{t.title}</span>
+            <DistroLogo os={osOf(tab)} tile={false} size={14} />
+            <span class="name">{tab.title}</span>
             {#if att}<span class="dot" title={att}><span class="sr-only">{att}</span></span>{/if}
           </button>
-          <button class="ghost x" type="button" data-nodrag aria-label="Đóng tab {t.title}" onclick={() => closeTab(t)}>
+          <button class="ghost x" type="button" data-nodrag aria-label={t('Đóng tab {0}', tab.title)} onclick={() => closeTab(tab)}>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" /></svg>
           </button>
         </div>
@@ -108,7 +115,7 @@
         <button
           class="tab plus"
           type="button"
-          aria-label="Mở host khác"
+          aria-label={t('Mở host khác')}
           onclick={() => {
             go('hosts');
             app.focusSearch++;
@@ -127,14 +134,16 @@
     <div class="fill"></div>
   {/if}
 
+  <LangSwitch />
+
   <div class="winbtns">
-    <button class="win" type="button" aria-label="Thu nhỏ" onclick={win.minimise}>
+    <button class="win" type="button" aria-label={t('Thu nhỏ')} onclick={win.minimise}>
       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 6h10" /></svg>
     </button>
-    <button class="win" type="button" aria-label="Phóng to" onclick={win.toggleMaximise}>
+    <button class="win" type="button" aria-label={t('Phóng to')} onclick={win.toggleMaximise}>
       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" /></svg>
     </button>
-    <button class="win" type="button" aria-label="Đóng" onclick={win.quit}>
+    <button class="win" type="button" aria-label={t('Đóng')} onclick={win.quit}>
       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" /></svg>
     </button>
   </div>

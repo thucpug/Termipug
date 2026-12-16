@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"termipug/internal/i18n"
 	"termipug/internal/model"
 )
 
@@ -137,7 +138,7 @@ func connect(ctx context.Context, t Target, asker prompter, setup func(*ssh.Clie
 			return nil, err
 		}
 	}
-	return nil, &failure{"Máy chủ liên tục ngắt kết nối khi đăng nhập. Đợi vài phút rồi thử lại.", ErrAuth}
+	return nil, &failure{i18n.T("Máy chủ liên tục ngắt kết nối khi đăng nhập. Đợi vài phút rồi thử lại."), ErrAuth}
 }
 
 func (d *dialer) attempt(setup func(*ssh.Client) error) (*client, error) {
@@ -167,7 +168,7 @@ func (d *dialer) attempt(setup func(*ssh.Client) error) (*client, error) {
 	c := &client{ssh.NewClient(conn, chans, reqs), d.link}
 	if setup != nil {
 		if err = setup(c.Client); err != nil && d.link.dead.Load() {
-			err = &failure{"Mất kết nối khi đang mở phiên. Hãy kết nối lại.", ErrUnreachable}
+			err = &failure{i18n.T("Mất kết nối khi đang mở phiên. Hãy kết nối lại."), ErrUnreachable}
 		}
 	}
 	if !stop() { // ran out of time or cancelled
@@ -239,19 +240,35 @@ func (d *dialer) hostKeyCallback() ssh.HostKeyCallback {
 	}
 }
 
-func (d *dialer) askPassword(reason string) (string, error) {
+// questionKey marks the context of a Handler.Password call that asks the
+// server's own question.
+type questionKey struct{}
+
+// IsQuestion tells, inside Handler.Password, that the server asks a question of
+// its own, such as a 2FA code, rather than the password. The answer must not be
+// kept as the password.
+func IsQuestion(ctx context.Context) bool {
+	q, _ := ctx.Value(questionKey{}).(bool)
+	return q
+}
+
+func (d *dialer) askPassword(reason string, question bool) (string, error) {
 	var pw string
 	ok := false
 	if d.asker != nil {
+		ctx := d.ctx
+		if question {
+			ctx = context.WithValue(ctx, questionKey{}, true)
+		}
 		if err := d.prompt(func() func() {
-			p, k := d.asker.Password(d.ctx, reason)
+			p, k := d.asker.Password(ctx, reason)
 			return func() { pw, ok = p, k }
 		}); err != nil {
 			return "", err
 		}
 	}
 	if !ok {
-		return "", &failure{"Chưa đăng nhập được vì chưa có mật khẩu. Hãy kết nối lại và nhập mật khẩu.", ErrAuth}
+		return "", &failure{i18n.T("Chưa đăng nhập được vì chưa có mật khẩu. Hãy kết nối lại và nhập mật khẩu."), ErrAuth}
 	}
 	return pw, nil
 }
@@ -287,24 +304,24 @@ func (d *dialer) handshakeFailure(err error) error {
 		return a.verdict
 	case errors.As(err, &negotiation) && !a.started:
 		if !d.target.Legacy {
-			return &failure{"Máy chủ chỉ hỗ trợ thuật toán SSH cũ. Hãy bật \"Cho phép thuật toán SSH cũ\" trong phần sửa host rồi kết nối lại.", ErrUnreachable}
+			return &failure{i18n.T("Máy chủ chỉ hỗ trợ thuật toán SSH cũ. Hãy bật \"Cho phép thuật toán SSH cũ\" trong phần sửa host rồi kết nối lại."), ErrUnreachable}
 		}
-		return &failure{"Máy chủ và Termipug không có thuật toán SSH chung (" + printable(negotiation.What, 60) + "). Hãy cập nhật SSH trên máy chủ.", ErrUnreachable}
+		return &failure{i18n.T("Máy chủ và Termipug không có thuật toán SSH chung (%s). Hãy cập nhật SSH trên máy chủ.", printable(negotiation.What, 60)), ErrUnreachable}
 	case dropped && a.started:
 		a.settle(false)
 		if a.progress || d.asked {
 			return errRetry
 		}
-		return &failure{"Máy chủ ngắt kết nối khi đăng nhập. Có thể IP này đang bị chặn tạm thời; đợi vài phút rồi thử lại.", ErrAuth}
+		return &failure{i18n.T("Máy chủ ngắt kết nối khi đăng nhập. Có thể IP này đang bị chặn tạm thời; đợi vài phút rồi thử lại."), ErrAuth}
 	case dropped && d.asked:
 		return errRetry
 	case dropped:
-		return &failure{"Máy chủ ngắt kết nối khi đang bắt tay SSH. Kiểm tra cổng SSH, hoặc IP này có thể đang bị chặn.", ErrUnreachable}
+		return &failure{i18n.T("Máy chủ ngắt kết nối khi đang bắt tay SSH. Kiểm tra cổng SSH, hoặc IP này có thể đang bị chặn."), ErrUnreachable}
 	case a.started:
 		// No library text here: it may quote what the server said about the login.
-		return &failure{"Đăng nhập không thành công vì máy chủ trả lời không đúng chuẩn SSH.", ErrAuth}
+		return &failure{i18n.T("Đăng nhập không thành công vì máy chủ trả lời không đúng chuẩn SSH."), ErrAuth}
 	}
-	return &failure{"Không bắt tay SSH được với máy chủ: " + printable(strings.TrimPrefix(err.Error(), "ssh: handshake failed: "), 200), ErrUnreachable}
+	return &failure{i18n.T("Không bắt tay SSH được với máy chủ: %s", printable(strings.TrimPrefix(err.Error(), "ssh: handshake failed: "), 200)), ErrUnreachable}
 }
 
 // keepalive pings until the connection ends and reports each round trip. It
@@ -435,25 +452,14 @@ func Run(ctx context.Context, t Target, h Handler, cmd string, stdin []byte) (ou
 			err = sess.Wait()
 		}
 	}
-	var exit *ssh.ExitError
-	var noStatus *ssh.ExitMissingError
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return nil, contextFailure(ctx)
-	case errors.As(err, &exit):
-		msg := "Lệnh trên máy chủ bị lỗi (mã " + strconv.Itoa(exit.ExitStatus()) + ")"
-		if text := printable(string(stderr.buf), 500); text != "" {
-			msg += ": " + text
-		}
-		return stdout.buf, &failure{msg, nil}
-	case !started && !c.link.dead.Load():
-		return nil, &failure{"Máy chủ không cho user này chạy lệnh.", nil}
-	case !started, errors.As(err, &noStatus):
-		return stdout.buf, &failure{"Mất kết nối khi đang chạy lệnh trên máy chủ. Hãy thử lại.", ErrUnreachable}
-	case stdout.over:
-		return stdout.buf, &failure{"Lệnh trên máy chủ trả về quá nhiều dữ liệu.", nil}
 	}
-	// What is left is an error copying stdin: the command did not read all of
-	// it but still succeeded.
-	return stdout.buf, nil
+	// What is left as nil is an error copying stdin: the command did not read all
+	// of it but still succeeded.
+	err = execFailure(err, started, string(stderr.buf))
+	if err == nil && stdout.over {
+		err = &failure{i18n.T("Lệnh trên máy chủ trả về quá nhiều dữ liệu."), nil}
+	}
+	return stdout.buf, err
 }

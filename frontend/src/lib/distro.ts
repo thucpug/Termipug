@@ -1,4 +1,5 @@
 import { DISTRO_PATHS } from './distro-icons';
+import { t } from './i18n.svelte';
 
 export interface Distro {
   id: string;
@@ -38,7 +39,13 @@ const MAP = new Map<string, Distro>(
   TABLE.map(([id, name, slug, bg, tab]) => [id, { id, name, path: DISTRO_PATHS[slug], bg, tab }]),
 );
 
-const UNKNOWN: Distro = { ...MAP.get('linux')!, id: '', name: 'Linux chưa nhận diện' };
+const UNKNOWN: Distro = {
+  ...MAP.get('linux')!,
+  id: '',
+  get name() {
+    return t('Linux chưa nhận diện');
+  },
+};
 
 export function distro(id: string | undefined | null): Distro {
   return (id && MAP.get(id)) || UNKNOWN;

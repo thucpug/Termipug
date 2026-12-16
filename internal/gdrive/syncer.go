@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"termipug/internal/i18n"
 )
 
 const syncFile = "gdrive.json"
@@ -56,9 +58,9 @@ type VaultStore interface {
 var IsDifferentVault func(error) bool
 
 var (
-	errVaultLocked = errors.New("Vault đang khóa nên chưa đồng bộ được. Hãy mở khóa rồi thử lại.")
-	errForeign     = errors.New("Google Drive đang giữ một vault khác. Hãy nhập mật khẩu của vault đó để gộp dữ liệu của hai vault.")
-	errContended   = errors.New("File vault trên Google Drive đang được máy khác cập nhật. Termipug sẽ tự thử lại sau ít phút.")
+	errVaultLocked = i18n.Error("Vault đang khóa nên chưa đồng bộ được. Hãy mở khóa rồi thử lại.")
+	errForeign     = i18n.Error("Google Drive đang giữ một vault khác. Hãy nhập mật khẩu của vault đó để gộp dữ liệu của hai vault.")
+	errContended   = i18n.Error("File vault trên Google Drive đang được máy khác cập nhật. Termipug sẽ tự thử lại sau ít phút.")
 )
 
 const (
@@ -278,7 +280,7 @@ func (s *Syncer) run(ctx context.Context) error {
 	case errors.Is(err, ErrNotLoggedIn):
 		s.set(State{State: StateOff})
 	case errors.Is(err, ErrOffline):
-		s.report(StateOffline, "Không có mạng hoặc không kết nối được tới Google. Termipug sẽ tự đồng bộ lại khi có mạng.")
+		s.report(StateOffline, i18n.T("Không có mạng hoặc không kết nối được tới Google. Termipug sẽ tự đồng bộ lại khi có mạng."))
 	case errors.Is(err, errForeign):
 		s.report(StateForeign, err.Error())
 	default:
@@ -437,7 +439,7 @@ func (s *Syncer) merge(data []byte) (m merged, err error) {
 			if IsDifferentVault != nil && IsDifferentVault(err) {
 				return m, errForeign
 			}
-			return m, fmt.Errorf("Không đọc được file vault trên Google Drive nên Termipug giữ nguyên file đó: %w", err)
+			return m, fmt.Errorf("%s: %w", i18n.T("Không đọc được file vault trên Google Drive nên Termipug giữ nguyên file đó"), err)
 		}
 		m.changedLocal = m.changedLocal || changed
 		m.remoteStale = stale

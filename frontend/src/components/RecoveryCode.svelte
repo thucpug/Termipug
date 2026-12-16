@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, copyText, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { toast } from '../lib/state.svelte';
   import { codeLines } from '../lib/text';
   import Icon from './Icon.svelte';
@@ -18,7 +19,7 @@
 
   async function copy() {
     await copyText(code);
-    toast('Đã copy mã khôi phục.');
+    toast(() => t('Đã copy mã khôi phục.'));
   }
 
   async function save() {
@@ -36,21 +37,21 @@
 
 {#if heading}
   <div class="head">
-    <h1>Cất mã khôi phục</h1>
-    <p>Quên mật khẩu chính thì đây là cách duy nhất để mở lại danh sách. Mã chỉ hiện một lần.</p>
+    <h1>{t('Cất mã khôi phục')}</h1>
+    <p>{t('Quên mật khẩu chính thì đây là cách duy nhất để mở lại danh sách. Mã chỉ hiện một lần.')}</p>
   </div>
 {:else}
-  <p class="lead">Quên mật khẩu chính thì đây là cách duy nhất để mở lại danh sách. Mã chỉ hiện một lần, mã cũ hết hiệu lực.</p>
+  <p class="lead">{t('Quên mật khẩu chính thì đây là cách duy nhất để mở lại danh sách. Mã chỉ hiện một lần, mã cũ hết hiệu lực.')}</p>
 {/if}
-<div class="code mono" aria-label="Mã khôi phục">
+<div class="code mono" aria-label={t('Mã khôi phục')}>
   {#each codeLines(code) as l, i (i)}<div>{l}</div>{/each}
 </div>
 <div class="btns">
-  <button class="btn" type="button" onclick={copy}><Icon name="copy" size={16} />Copy</button>
-  <button class="btn" type="button" onclick={save} disabled={saving}>Lưu thành file</button>
+  <button class="btn" type="button" onclick={copy}><Icon name="copy" size={16} />{t('Copy')}</button>
+  <button class="btn" type="button" onclick={save} disabled={saving}>{t('Lưu thành file')}</button>
 </div>
 <p class="err" role="alert">{error}</p>
-<label class="check" for="kept"><input id="kept" type="checkbox" bind:checked={kept} /><span>Tôi đã cất mã ở nơi an toàn</span></label>
+<label class="check" for="kept"><input id="kept" type="checkbox" bind:checked={kept} /><span>{t('Tôi đã cất mã ở nơi an toàn')}</span></label>
 <div class="btns">
   <button class="btn primary" type="button" disabled={!kept} onclick={ondone}>{action}</button>
 </div>

@@ -5,16 +5,17 @@
 package keystore
 
 import (
-	"errors"
 	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"termipug/internal/i18n"
 )
 
 // ErrUnprotect means the blob belongs to another user, computer or purpose, or
 // is damaged. The caller should fall back to asking for the password.
-var ErrUnprotect = errors.New("Không mở được dữ liệu đã lưu trên máy này. Hãy nhập lại mật khẩu chính hoặc đăng nhập lại.")
+var ErrUnprotect = i18n.Error("Không mở được dữ liệu đã lưu trên máy này. Hãy nhập lại mật khẩu chính hoặc đăng nhập lại.")
 
 // Protect encrypts plain for the current Windows user. The same entropy, a name
 // for the purpose of the secret, is needed to read it back.
@@ -22,7 +23,7 @@ func Protect(plain []byte, entropy string) ([]byte, error) {
 	var out windows.DataBlob
 	err := windows.CryptProtectData(newBlob(plain), nil, newBlob([]byte(entropy)), 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
 	if err != nil {
-		return nil, fmt.Errorf("Windows không mã hóa được dữ liệu để lưu trên máy này: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("Windows không mã hóa được dữ liệu để lưu trên máy này"), err)
 	}
 	return take(&out), nil
 }

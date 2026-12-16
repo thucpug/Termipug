@@ -1,5 +1,7 @@
 // App state with runes. Views read from `app`; actions live here so the views stay small.
 
+import { setLang, type Lang } from './i18n.svelte';
+import type { HistoryEntry } from './suggest';
 import { api, b64ToBytes, errText, on } from './api';
 import type {
   GroupView,
@@ -43,6 +45,10 @@ export class Tab {
   latency = $state(0);
   /** The terminal has shown a shell at least once. */
   everOpen = $state(false);
+  /** When the next automatic reconnect starts; 0 for none. */
+  retryAt = $state(0);
+  retries = 0;
+  retryTimer = 0;
 
   // Not reactive: output waiting for the terminal, and the writer it installs.
   pending: Uint8Array[] = [];
@@ -79,6 +85,8 @@ class AppState {
   settings = $state<Settings | null>(null);
 
   view = $state<View>('hosts');
+  /** Suggestions as a list (F2) instead of grey text. */
+  suggestList = $state(localStorage.getItem('suggestList') === '1');
   panel = $state<Panel>({ kind: 'none' });
   group = $state(''); // '' = all hosts
   query = $state('');
@@ -87,7 +95,8 @@ class AppState {
   active = $state('hosts'); // 'hosts' or a Tab.key
   termFontSize = $state(15);
 
-  toast = $state<{ id: number; text: string } | null>(null);
+  /** A function is called while rendering, so the text follows a language switch. */
+  toast = $state<{ id: number; text: string | (() => string) } | null>(null);
   /** Bumped to ask the hosts view to focus its search box. */
   focusSearch = $state(0);
 
@@ -109,7 +118,7 @@ export const app = new AppState();
 // ---------- toast ----------
 
 let toastTimer = 0;
-export function toast(text: string) {
+export function toast(text: string | (() => string)) {
   clearTimeout(toastTimer);
   app.toast = { id: Date.now(), text };
   toastTimer = window.setTimeout(() => (app.toast = null), 4500);
@@ -136,9 +145,19 @@ export function markReady() {
   requestAnimationFrame(() => setTimeout(() => void api.Ready().catch(() => {}), 0));
 }
 
+export async function chooseLang(l: Lang) {
+  try {
+    await Promise.all([setLang(l), api.SetLanguage(l)]);
+  } catch (e) {
+    toast(errText(e));
+  }
+}
+
 let eventsBound = false;
 export async function start() {
   const st = await api.Status();
+  if (st.lang) await setLang(st.lang === 'en' ? 'en' : 'vi');
+  else await chooseLang(navigator.languages.some((l) => l.startsWith('vi')) ? 'vi' : 'en');
   app.version = st.version;
   app.sync = st.sync ?? { ...EMPTY_SYNC };
   bindEvents();
@@ -215,7 +234,43 @@ export async function saveSettings(patch: Partial<Settings>) {
   }
 }
 
+// ---------- command suggestions ----------
+
+let history: HistoryEntry[] | null = null;
+let historyLoad: Promise<void> | null = null;
+
+/** Commands typed before, oldest first. Empty until loaded. */
+export function commandHistory(): readonly HistoryEntry[] {
+  if (!history && !historyLoad) {
+    historyLoad = api
+      .CommandHistory()
+      .then((h) => void (history = h ?? []))
+      .catch(() => {})
+      .finally(() => (historyLoad = null));
+  }
+  return history ?? [];
+}
+
+export function setSuggestList(on: boolean) {
+  app.suggestList = on;
+  localStorage.setItem('suggestList', on ? '1' : '0');
+}
+
+export function rememberCommand(host: string, cmd: string) {
+  if (history) {
+    history = history.filter((e) => e.cmd !== cmd || e.host !== host);
+    history.push({ cmd, host });
+  }
+  void api.AddCommand(host, cmd).catch(() => {});
+}
+
+export async function clearHistory() {
+  await api.ClearHistory();
+  history = null;
+}
+
 export async function lockNow() {
+  history = null;
   for (const t of [...app.tabs]) closeTab(t);
   await api.Lock();
   app.restoreEmail = '';
@@ -289,19 +344,62 @@ function apply(tab: Tab, it: Routed) {
   }
   if (e.state === 'connecting' && was !== 'connecting') tab.connectingSince = Date.now();
   if (e.state === 'open') {
+    tab.retries = 0;
     tab.everOpen = true;
     if (!tab.startedAt) tab.startedAt = Date.now();
   }
   if (e.state === 'lost') {
-    tab.lostAt = Date.now();
+    if (!tab.retries) tab.lostAt = Date.now(); // keep the time of the first loss
     if (!e.startedAt) tab.startedAt = 0;
   }
+  if (e.state === 'lost' && e.retry && tab.everOpen && (e.startedAt || tab.retries)) scheduleRetry(tab);
   if (e.state === 'closed') {
     // The shell exited normally: the tab closes itself.
     if (e.message) toast(e.message);
     removeTab(tab);
   }
 }
+
+// ---------- automatic reconnect ----------
+
+const WAITS = [2, 4, 8, 15, 30]; // seconds, the last one repeats
+const MAX_RETRIES = 120; // about an hour
+
+function scheduleRetry(tab: Tab) {
+  if (tab.retries >= MAX_RETRIES) return stopRetry(tab);
+  const s = WAITS[Math.min(tab.retries, WAITS.length - 1)];
+  tab.retries++;
+  tab.retryAt = Date.now() + s * 1000;
+  clearTimeout(tab.retryTimer);
+  tab.retryTimer = window.setTimeout(() => void autoRetry(tab), s * 1000);
+}
+
+async function autoRetry(tab: Tab) {
+  clearTimeout(tab.retryTimer);
+  tab.retryAt = 0;
+  if (!app.tabs.includes(tab) || tab.state !== 'lost') return;
+  tab.state = 'connecting';
+  tab.message = '';
+  tab.connectingSince = Date.now();
+  try {
+    await api.AutoReconnect(tab.sid);
+  } catch (e) {
+    tab.state = 'lost';
+    tab.message = errText(e);
+    stopRetry(tab);
+  }
+}
+
+export function stopRetry(tab: Tab) {
+  clearTimeout(tab.retryTimer);
+  tab.retryAt = 0;
+  tab.retries = 0;
+}
+
+// The network is back: no need to sit out the wait.
+window.addEventListener('online', () => {
+  for (const t of app.tabs) if (t.retryAt) void autoRetry(t);
+});
 
 /** Rough terminal size before xterm has measured anything. */
 function estimateSize(): { cols: number; rows: number } {
@@ -363,6 +461,7 @@ async function dial(tab: Tab, quick?: string) {
 
 /** Retry after lost: Reconnect when Go knows the session, otherwise open again. */
 export async function retry(tab: Tab, cols: number, rows: number) {
+  stopRetry(tab);
   if (!tab.sid) {
     if (tab.quick) await dial(tab, tab.title);
     else await dial(tab);
@@ -382,6 +481,7 @@ export async function retry(tab: Tab, cols: number, rows: number) {
 function removeTab(tab: Tab) {
   const i = app.tabs.indexOf(tab);
   if (i < 0) return;
+  stopRetry(tab);
   if (tab.sid) bySid.delete(tab.sid);
   tab.sink = null;
   tab.pending = [];
@@ -437,6 +537,7 @@ export function toInput(h: HostView, patch: Partial<HostInput> = {}): HostInput 
     osManual: h.osManual,
     note: h.note,
     legacyAlgos: h.legacyAlgos,
+    expiresAt: h.expiresAt,
     ...patch,
   };
 }

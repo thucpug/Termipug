@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  // Closing the renewal reminder lasts until the app starts again.
+  let dueDismissed = false;
+</script>
+
 <script lang="ts">
   import { tick } from 'svelte';
   import Confirm from '../components/Confirm.svelte';
@@ -7,6 +12,7 @@
   import Menu, { type MenuItem } from '../components/Menu.svelte';
   import Pug from '../components/Pug.svelte';
   import { api, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { lazy } from '../lib/lazy';
   import { sortable } from '../lib/sortable';
   import {
@@ -23,6 +29,7 @@
     toInput,
     toast,
   } from '../lib/state.svelte';
+  import { expiry, today, type Expiry } from '../lib/expiry';
   import { fmtLastUsed, isQuickTarget } from '../lib/text';
   import type { GroupView, HostView } from '../lib/types';
 
@@ -42,11 +49,29 @@
   const panelOpen = $derived(app.panel.kind !== 'none');
   const shown = $derived(filterHosts(app.hosts, app.group, app.query));
   const quick = $derived(isQuickTarget(app.query));
-  const openIds = $derived(new Set(app.tabs.map((t) => t.hostId)));
+  const openIds = $derived(new Set(app.tabs.map((x) => x.hostId)));
   const editingId = $derived(app.panel.kind === 'edit' ? app.panel.id : '');
   const blank = $derived(app.listLoaded && app.hosts.length === 0 && app.groups.length === 0);
   const loose = $derived(app.hosts.filter((h) => !h.groupId).length);
   const ownGroups = $derived(app.groups.filter((g) => !g.readOnly));
+
+  // Renewal: the local date, checked every few minutes so the counts move on at midnight.
+  let day = $state(today());
+  $effect(() => {
+    const timer = setInterval(() => (day = today()), 5 * 60000);
+    return () => clearInterval(timer);
+  });
+  const exp = $derived(new Map(app.hosts.flatMap((h): [string, Expiry][] => {
+    const e = !h.readOnly && h.expiresAt ? expiry(h.expiresAt, day) : null;
+    return e ? [[h.id, e]] : [];
+  })));
+  const due = $derived(
+    app.hosts.filter((h) => exp.get(h.id)?.urgent).sort((a, b) => exp.get(a.id)!.days - exp.get(b.id)!.days || a.name.localeCompare(b.name)),
+  );
+  let dismissed = $state(dueDismissed);
+  function dismissDue() {
+    dismissed = dueDismissed = true;
+  }
 
   // When the "Chưa có nhóm" chip is not there, show everything.
   $effect(() => {
@@ -73,24 +98,24 @@
   }
 
   function hostMenu(h: HostView): MenuItem[] {
-    const items: MenuItem[] = [{ label: 'Sửa', run: () => openPanel({ kind: 'edit', id: h.id }) }];
-    if (openIds.has(h.id)) items.push({ label: 'Mở thêm phiên', run: () => openHost(h, true) });
-    items.push({ label: 'Nhân bản', run: () => duplicate(h) });
+    const items: MenuItem[] = [{ label: t('Sửa'), run: () => openPanel({ kind: 'edit', id: h.id }) }];
+    if (openIds.has(h.id)) items.push({ label: t('Mở thêm phiên'), run: () => openHost(h, true) });
+    items.push({ label: t('Nhân bản'), run: () => duplicate(h) });
     items.push({
-      label: 'Chuyển nhóm',
+      label: t('Chuyển nhóm'),
       sub: [
         ...ownGroups.map((g) => ({ label: g.name, current: g.id === h.groupId, run: () => move(h, g.id) })),
-        { label: 'Chưa có nhóm', current: !h.groupId, run: () => move(h, '') },
+        { label: t('Chưa có nhóm'), current: !h.groupId, run: () => move(h, '') },
       ],
     });
     items.push({
-      label: 'Xóa',
+      label: t('Xóa'),
       danger: true,
       run: () =>
         (confirm = {
-          title: `Xóa ${h.name}?`,
-          text: 'Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được.',
-          action: 'Xóa host',
+          title: t('Xóa {0}?', h.name),
+          text: t('Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được.'),
+          action: t('Xóa host'),
           run: async () => {
             await api.DeleteHost(h.id);
             if (editingId === h.id) closePanel();
@@ -117,24 +142,24 @@
     if (ok) {
       await loadList();
       const g = groupId ? app.groupById(groupId)?.name : '';
-      toast(g ? `Đã chuyển ${h.name} sang nhóm ${g}.` : `Đã đưa ${h.name} ra khỏi nhóm.`);
+      toast(() => (g ? t('Đã chuyển {0} sang nhóm {1}.', h.name, g) : t('Đã đưa {0} ra khỏi nhóm.', h.name)));
     }
   }
 
   function removeGroup(g: GroupView) {
     const n = g.count;
     confirm = {
-      title: `Xóa nhóm ${g.name}?`,
+      title: t('Xóa nhóm {0}?', g.name),
       text:
-        (n ? `${n} VPS trong nhóm không bị xóa, chỉ chuyển về mục Chưa có nhóm.` : 'Nhóm này đang trống.') +
-        (g.shared ? ` Việc chia sẻ với ${g.recipients.join(', ')} cũng dừng lại.` : ''),
-      action: 'Xóa nhóm',
+        (n ? t('{0} VPS trong nhóm không bị xóa, chỉ chuyển về mục Chưa có nhóm.', n) : t('Nhóm này đang trống.')) +
+        (g.shared ? ' ' + t('Việc chia sẻ với {0} cũng dừng lại.', g.recipients.join(', ')) : ''),
+      action: t('Xóa nhóm'),
       run: async () => {
         if (g.shared) await api.Unshare(g.id, '');
         await api.DeleteGroup(g.id);
         await loadList();
         app.group = n ? NO_GROUP : '';
-        toast(n ? `Đã xóa nhóm ${g.name}. ${n} VPS chuyển về Chưa có nhóm.` : `Đã xóa nhóm ${g.name}.`);
+        toast(() => (n ? t('Đã xóa nhóm {0}. {1} VPS chuyển về Chưa có nhóm.', g.name, n) : t('Đã xóa nhóm {0}.', g.name)));
       },
     };
   }
@@ -150,7 +175,7 @@
   async function saveGroup() {
     const name = groupName.trim();
     if (!name) {
-      groupErr = 'Nhập tên nhóm.';
+      groupErr = t('Nhập tên nhóm.');
       return;
     }
     groupBusy = true;
@@ -179,9 +204,11 @@
 
   function leave(g: GroupView) {
     confirm = {
-      title: `Rời nhóm ${g.name}?`,
-      text: `Bạn sẽ không còn thấy các host do ${g.sharedBy || 'người kia'} chia sẻ. Muốn xem lại phải nhập mã chia sẻ lần nữa.`,
-      action: 'Rời nhóm',
+      title: t('Rời nhóm {0}?', g.name),
+      text: g.sharedBy
+        ? t('Bạn sẽ không còn thấy các host do {0} chia sẻ. Muốn xem lại phải nhập mã chia sẻ lần nữa.', g.sharedBy)
+        : t('Bạn sẽ không còn thấy các host do người kia chia sẻ. Muốn xem lại phải nhập mã chia sẻ lần nữa.'),
+      action: t('Rời nhóm'),
       run: async () => {
         await api.LeaveShare(g.id);
         app.group = '';
@@ -191,8 +218,8 @@
   }
 
   function shareText(g: GroupView): string {
-    if (g.readOnly) return `${g.sharedBy || 'Một người'} chia sẻ cho bạn, chỉ xem và kết nối`;
-    if (g.shared && g.recipients.length) return `Đang chia sẻ với ${g.recipients.join(', ')}`;
+    if (g.readOnly) return g.sharedBy ? t('{0} chia sẻ cho bạn, chỉ xem và kết nối', g.sharedBy) : t('Một người chia sẻ cho bạn, chỉ xem và kết nối');
+    if (g.shared && g.recipients.length) return t('Đang chia sẻ với {0}', g.recipients.join(', '));
     return '';
   }
 
@@ -219,21 +246,21 @@
 
 <div class="layout" class:with-panel={panelOpen}>
   <main class="main">
-    <h1 class="sr-only">Hosts</h1>
+    <h1 class="sr-only">{t('Hosts')}</h1>
     {#if blank}
       <div class="blank">
         <div class="blank-in">
           <Pug size={68} />
           <div class="blank-text">
-            <h2>Chưa có VPS nào</h2>
-            <p>Thêm VPS đầu tiên, lần sau chỉ cần bấm vào là mở terminal.</p>
+            <h2>{t('Chưa có VPS nào')}</h2>
+            <p>{t('Thêm VPS đầu tiên, lần sau chỉ cần bấm vào là mở terminal.')}</p>
           </div>
           <div class="btns">
-            <button class="btn primary" type="button" onclick={() => openPanel({ kind: 'add' })}><Icon name="plus" size={15} width={2.6} />Thêm host</button>
-            <button class="btn" type="button" onclick={() => openPanel({ kind: 'join' })}>Nhập mã chia sẻ</button>
+            <button class="btn primary" type="button" onclick={() => openPanel({ kind: 'add' })}><Icon name="plus" size={15} width={2.6} />{t('Thêm host')}</button>
+            <button class="btn" type="button" onclick={() => openPanel({ kind: 'join' })}>{t('Nhập mã chia sẻ')}</button>
           </div>
           {#if app.sync.state === 'off'}
-            <button class="linkbtn" type="button" onclick={() => go('settings')}>Bật đồng bộ Google</button>
+            <button class="linkbtn" type="button" onclick={() => go('settings')}>{t('Bật đồng bộ Google')}</button>
           {/if}
         </div>
       </div>
@@ -242,27 +269,27 @@
         <div class="toolbar">
           <div class="search">
             <Icon name="search" size={17} stroke="#9DA0A8" />
-            <label for="q" class="sr-only">Tìm host hoặc kết nối nhanh</label>
+            <label for="q" class="sr-only">{t('Tìm host hoặc kết nối nhanh')}</label>
             <input
               id="q"
               bind:this={searchEl}
               type="text"
               bind:value={app.query}
               onkeydown={onSearchKey}
-              placeholder="Tìm host, hoặc gõ user@ip để kết nối"
+              placeholder={t('Tìm host, hoặc gõ user@ip để kết nối')}
               autocomplete="off"
               spellcheck="false"
             />
             {#if quick}
-              <button class="connect" type="button" onclick={connectQuick}>Kết nối</button>
+              <button class="connect" type="button" onclick={connectQuick}>{t('Kết nối')}</button>
             {/if}
           </div>
-          <button class="add" type="button" onclick={() => openPanel({ kind: 'add' })}><Icon name="plus" size={15} width={2.6} />Thêm host</button>
+          <button class="add" type="button" onclick={() => openPanel({ kind: 'add' })}><Icon name="plus" size={15} width={2.6} />{t('Thêm host')}</button>
         </div>
       {/if}
 
-      <div class="chips" role="group" aria-label="Lọc theo nhóm" use:sortable={sort}>
-        <button class="chip" type="button" aria-pressed={app.group === ''} onclick={() => (app.group = '')}>Tất cả<span class="n">{app.hosts.length}</span></button>
+      <div class="chips" role="group" aria-label={t('Lọc theo nhóm')} use:sortable={sort}>
+        <button class="chip" type="button" aria-pressed={app.group === ''} onclick={() => (app.group = '')}>{t('Tất cả')}<span class="n">{app.hosts.length}</span></button>
         {#each app.groups as g (g.id)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="chip gchip" class:on={app.group === g.id} data-sort oncontextmenu={(e) => { e.preventDefault(); if (!panelOpen) dialog = g; }}>
@@ -272,49 +299,61 @@
               {#if g.readOnly}<Icon name="people" size={15} stroke="#A3A6AE" label={shareText(g)} />{/if}
             </button>
             {#if !panelOpen}
-              <button class="gmore" type="button" data-nodrag aria-label="Tùy chọn nhóm {g.name}" aria-haspopup="dialog" onclick={() => (dialog = g)}>
+              <button class="gmore" type="button" data-nodrag aria-label={t('Tùy chọn nhóm {0}', g.name)} aria-haspopup="dialog" onclick={() => (dialog = g)}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="12" cy="19" r="1.9" /></svg>
               </button>
             {/if}
           </div>
         {/each}
         {#if loose && app.groups.length}
-          <button class="chip" type="button" aria-pressed={app.group === NO_GROUP} onclick={() => (app.group = NO_GROUP)}>Chưa có nhóm<span class="n">{loose}</span></button>
+          <button class="chip" type="button" aria-pressed={app.group === NO_GROUP} onclick={() => (app.group = NO_GROUP)}>{t('Chưa có nhóm')}<span class="n">{loose}</span></button>
         {/if}
         {#if !panelOpen}
           {#if adding}
             <span class="gedit">
-              <label for="group-name" class="sr-only">Tên nhóm mới</label>
-              <input id="group-name" class="input" bind:value={groupName} onkeydown={groupKey} placeholder="Tên nhóm" disabled={groupBusy} autocomplete="off" aria-invalid={!!groupErr} aria-describedby="group-err" />
-              <button class="ghost gbtn" type="button" onclick={saveGroup} disabled={groupBusy}>Tạo</button>
-              <button class="ghost gbtn" type="button" onclick={() => (adding = false)}>Hủy</button>
+              <label for="group-name" class="sr-only">{t('Tên nhóm mới')}</label>
+              <input id="group-name" class="input" bind:value={groupName} onkeydown={groupKey} placeholder={t('Tên nhóm')} disabled={groupBusy} autocomplete="off" aria-invalid={!!groupErr} aria-describedby="group-err" />
+              <button class="ghost gbtn" type="button" onclick={saveGroup} disabled={groupBusy}>{t('Tạo')}</button>
+              <button class="ghost gbtn" type="button" onclick={() => (adding = false)}>{t('Hủy')}</button>
             </span>
           {:else}
-            <button class="ghost gh" type="button" onclick={startAdd}><Icon name="plus" size={14} width={2.2} />Nhóm</button>
+            <button class="ghost gh" type="button" onclick={startAdd}><Icon name="plus" size={14} width={2.2} />{t('Nhóm')}</button>
           {/if}
-          <button class="ghost gh" type="button" onclick={() => openPanel({ kind: 'join' })}><Icon name="people" size={15} />Nhập mã chia sẻ</button>
+          <button class="ghost gh" type="button" onclick={() => openPanel({ kind: 'join' })}><Icon name="people" size={15} />{t('Nhập mã chia sẻ')}</button>
         {/if}
       </div>
       {#if adding && groupErr}<p class="err" id="group-err" role="alert">{groupErr}</p>{/if}
+
+      {#if !panelOpen && !dismissed && due.length}
+        <div class="note-warn due">
+          <p>
+            {t('{0} VPS cần gia hạn:', due.length)}
+            {#each due.slice(0, 3) as h, i (h.id)}{i ? ', ' : ''}<button class="linkbtn" type="button" title={t('Sửa {0}', h.name)} onclick={() => openPanel({ kind: 'edit', id: h.id })}>{h.name}</button>&nbsp;<span class="nw">({exp.get(h.id)?.text})</span>{/each}{#if due.length > 3}{' '}{t('và {0} VPS khác', due.length - 3)}{/if}
+          </p>
+          <button class="ghost icon-btn x" type="button" aria-label={t('Ẩn nhắc gia hạn đến lần mở app sau')} title={t('Ẩn đến lần mở app sau')} onclick={dismissDue}><Icon name="close" size={15} /></button>
+        </div>
+      {/if}
 
       <div class="grid" class:compact={panelOpen}>
         {#each shown as h (h.id)}
           {@const open = openIds.has(h.id)}
           <div class="cell">
-            <button class="card host" class:editing={editingId === h.id} type="button" onclick={() => openHost(h)} title="Kết nối {h.name}">
+            <button class="card host" class:editing={editingId === h.id} type="button" onclick={() => openHost(h)} title={t('Kết nối {0}', h.name)}>
               <DistroLogo os={h.os} />
               <span class="txt">
                 <span class="name">{h.name}</span>
                 <span class="addr mono">{h.user}@{h.addr}{h.port !== 22 ? `:${h.port}` : ''}</span>
                 {#if !panelOpen}
-                  <span class="note" class:open>
-                    {#if open}<span class="dot"></span>Đang mở{:else}{fmtLastUsed(h.lastUsed)}{/if}
+                  {@const e = exp.get(h.id)}
+                  <span class="note">
+                    <span class="when" class:open>{#if open}<span class="dot"></span>{t('Đang mở')}{:else}{fmtLastUsed(h.lastUsed)}{/if}</span>
+                    {#if e}<span class="exp" class:urgent={e.urgent}><span aria-hidden="true">·</span> {e.text}</span>{/if}
                   </span>
                 {/if}
               </span>
             </button>
             {#if !panelOpen && !h.readOnly}
-              <div class="more"><Menu label="Sửa, chuyển nhóm hoặc xóa {h.name}" items={hostMenu(h)} /></div>
+              <div class="more"><Menu label={t('Sửa, chuyển nhóm hoặc xóa {0}', h.name)} items={hostMenu(h)} /></div>
             {/if}
           </div>
         {/each}
@@ -323,14 +362,14 @@
       {#if shown.length === 0 && app.listLoaded}
         <div class="empty">
           {#if quick}
-            <strong>Kết nối nhanh tới {app.query.trim()}</strong>
-            <span>Bấm Kết nối. Bạn có thể lưu host này sau khi vào được.</span>
+            <strong>{t('Kết nối nhanh tới {0}', app.query.trim())}</strong>
+            <span>{t('Bấm Kết nối. Bạn có thể lưu host này sau khi vào được.')}</span>
           {:else if app.query.trim()}
-            <strong>Không có host nào khớp</strong>
-            <span>Thử tên khác, hoặc gõ user@ip để kết nối nhanh.</span>
+            <strong>{t('Không có host nào khớp')}</strong>
+            <span>{t('Thử tên khác, hoặc gõ user@ip để kết nối nhanh.')}</span>
           {:else}
-            <strong>Nhóm này chưa có host</strong>
-            <span>Bấm ⋯ trên một host rồi chọn Chuyển nhóm, hoặc chọn nhóm khi thêm host.</span>
+            <strong>{t('Nhóm này chưa có host')}</strong>
+            <span>{t('Bấm ⋯ trên một host rồi chọn Chuyển nhóm, hoặc chọn nhóm khi thêm host.')}</span>
           {/if}
         </div>
       {/if}
@@ -419,9 +458,18 @@
   .txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .addr { font-size: 12.5px; color: var(--text-3); overflow-wrap: anywhere; }
-  .note { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-4); }
-  .note.open { color: var(--info-text); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--info); }
+  /* One line whatever it holds: it may run under the ⋯ button, and the time gives way to the renewal. */
+  .note { display: flex; align-items: center; gap: 6px; margin-right: -34px; font-size: 12px; color: var(--text-4); white-space: nowrap; }
+  .when { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .when.open { color: var(--info-text); }
+  .dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--info); vertical-align: 1px; }
+  .exp { flex: none; }
+  .exp.urgent { color: var(--danger); font-weight: 600; }
+
+  .due { align-items: center; padding: 8px 8px 8px 14px; }
+  .due p { flex: 1; min-width: 0; }
+  .due .nw { white-space: nowrap; }
+  .due .x { flex: none; width: 30px; height: 30px; color: var(--danger-fg); }
   .more { position: absolute; top: 10px; right: 8px; }
 
   .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 24px; border: 1px dashed var(--line-mid); border-radius: var(--r-card); }

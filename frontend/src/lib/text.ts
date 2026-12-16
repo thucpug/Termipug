@@ -1,4 +1,7 @@
-// Small text and date helpers. Vietnamese wording lives here and in the views.
+// Small text and date helpers. Dates follow the chosen language; call them while
+// rendering so a language switch redraws them.
+
+import { lang, locale, t } from './i18n.svelte';
 
 /** Lower case without Vietnamese accents, for search. */
 export function fold(s: string): string {
@@ -6,7 +9,7 @@ export function fold(s: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .replace(/đ/g, 'd');
+    .replace(/\u0111/g, 'd'); // đ
 }
 
 /** user@host, user@host:port, user@[v6]:port. */
@@ -18,6 +21,12 @@ export function isQuickTarget(s: string): boolean {
 const pad = (n: number) => String(n).padStart(2, '0');
 const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
+/** "14/12" in Vietnamese, "14 Dec" in English. */
+function dayMonth(d: Date): string {
+  if (lang() === 'vi') return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+}
+
 function dayDiff(d: Date, now = new Date()): number {
   const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const b = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -26,12 +35,12 @@ function dayDiff(d: Date, now = new Date()): number {
 
 /** "Hôm nay, 08:12", "Hôm qua, 22:47", "14/12, 09:30", "14/12/2025". */
 export function fmtLastUsed(ms: number): string {
-  if (!ms) return 'Chưa kết nối';
+  if (!ms) return t('Chưa kết nối');
   const d = new Date(ms);
   const diff = dayDiff(d);
-  if (diff === 0) return `Hôm nay, ${hm(d)}`;
-  if (diff === 1) return `Hôm qua, ${hm(d)}`;
-  if (d.getFullYear() === new Date().getFullYear()) return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}, ${hm(d)}`;
+  if (diff === 0) return t('Hôm nay, {0}', hm(d));
+  if (diff === 1) return t('Hôm qua, {0}', hm(d));
+  if (d.getFullYear() === new Date().getFullYear()) return `${dayMonth(d)}, ${hm(d)}`;
   return fmtDate(ms);
 }
 
@@ -39,9 +48,9 @@ export function fmtLastUsed(ms: number): string {
 export function fmtWhen(ms: number): string {
   const d = new Date(ms);
   const diff = dayDiff(d);
-  if (diff === 0) return `Hôm nay ${hm(d)}`;
-  if (diff === 1) return `Hôm qua ${hm(d)}`;
-  if (d.getFullYear() === new Date().getFullYear()) return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${hm(d)}`;
+  if (diff === 0) return t('Hôm nay {0}', hm(d));
+  if (diff === 1) return t('Hôm qua {0}', hm(d));
+  if (d.getFullYear() === new Date().getFullYear()) return `${dayMonth(d)} ${hm(d)}`;
   return `${fmtDate(ms)} ${hm(d)}`;
 }
 
@@ -49,33 +58,37 @@ export function fmtWhen(ms: number): string {
 export function fmtSyncTime(ms: number): string {
   const d = new Date(ms);
   const diff = dayDiff(d);
-  if (diff === 0) return `${hm(d)} hôm nay`;
-  if (diff === 1) return `${hm(d)} hôm qua`;
-  return `${hm(d)} ${fmtDate(ms)}`;
+  if (diff === 0) return t('{0} hôm nay', hm(d));
+  if (diff === 1) return t('{0} hôm qua', hm(d));
+  return t('{0} {1}', hm(d), fmtDate(ms));
 }
 
+/** "14/12/2025" in Vietnamese, "14 Dec 2025" in English. */
 export function fmtDate(ms: number): string {
   const d = new Date(ms);
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  if (lang() === 'vi') return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** "12/2025" in Vietnamese, "Dec 2025" in English. */
 export function fmtMonth(ms: number): string {
   const d = new Date(ms);
-  return `${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  if (lang() === 'vi') return `${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return d.toLocaleDateString(locale(), { month: 'short', year: 'numeric' });
 }
 
 export function fmtClock(ms: number): string {
   return hm(new Date(ms));
 }
 
-/** "40 giây", "14 phút", "1 giờ 5 phút". */
+/** "40 giây", "14 phút", "1 giờ 5 phút"; "40 sec", "14 min", "1 hr 5 min". */
 export function fmtDuration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s} giây`;
+  if (s < 60) return t('{0} giây', s);
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} phút`;
+  if (m < 60) return t('{0} phút', m);
   const h = Math.floor(m / 60);
-  return m % 60 ? `${h} giờ ${m % 60} phút` : `${h} giờ`;
+  return m % 60 ? t('{0} giờ {1} phút', h, m % 60) : t('{0} giờ', h);
 }
 
 /** ssh-ed25519 -> ED25519, ecdsa-sha2-nistp256 -> ECDSA, ssh-rsa -> RSA. */
@@ -103,4 +116,14 @@ export function codeLines(code: string): string[] {
   if (groups.length < 4) return [code];
   const half = Math.ceil(groups.length / 2);
   return [groups.slice(0, half).join('-'), groups.slice(half).join('-')];
+}
+
+/** "512 byte", "1,5 MB", "12 GB". */
+export function fmtBytes(n: number): string {
+  if (n < 1024) return t('{0} byte', Math.round(n));
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  n /= 1024;
+  for (; n >= 1000 && i < units.length - 1; i++) n /= 1024;
+  return `${n.toLocaleString(locale(), { maximumFractionDigits: 1, useGrouping: false })} ${units[i]}`;
 }

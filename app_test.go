@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"termipug/internal/i18n"
 	"termipug/internal/model"
 )
 
@@ -35,7 +37,8 @@ type sshServer struct {
 	signer ssh.Signer
 	os     string
 	conns  []net.Conn
-	pty    string // "cols x rows" of the last terminal
+	pty    string                                  // "cols x rows" of the last terminal
+	exec   func(cmd string, ch ssh.Channel) uint32 // nil: every command prints os-release
 }
 
 func newSigner(t *testing.T) ssh.Signer {
@@ -127,6 +130,15 @@ func (s *sshServer) serve(c net.Conn, signer ssh.Signer, os string) {
 						ch.Close()
 					}()
 				case "exec":
+					if s.exec != nil {
+						var p struct{ Cmd string }
+						_ = ssh.Unmarshal(r.Payload, &p)
+						go func() {
+							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ S uint32 }{s.exec(p.Cmd, ch)}))
+							ch.Close()
+						}()
+						continue
+					}
 					fmt.Fprintf(ch, "ID=%s\n", os)
 					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ S uint32 }{0}))
 					ch.Close()
@@ -141,6 +153,7 @@ type recorder struct {
 	mu     sync.Mutex
 	states []sessionState
 	out    bytes.Buffer
+	ups    []uploadState
 }
 
 func (r *recorder) emit(name string, data ...any) {
@@ -149,6 +162,8 @@ func (r *recorder) emit(name string, data ...any) {
 	switch name {
 	case "session:state":
 		r.states = append(r.states, data[0].(sessionState))
+	case "upload:state":
+		r.ups = append(r.ups, data[0].(uploadState))
 	case "session:data":
 		b, _ := base64.StdEncoding.DecodeString(data[0].(sessionData).B64)
 		r.out.Write(b)
@@ -419,7 +434,7 @@ func TestSharePayloadLeavesPersonalKeyOut(t *testing.T) {
 		Groups: []model.Group{{Meta: model.Meta{ID: "g"}, Name: "Game"}},
 		Keys:   []model.Key{{Meta: model.Meta{ID: "k1"}, Private: "one"}, {Meta: model.Meta{ID: "k2"}, Private: "two"}, {Meta: model.Meta{ID: "k3"}, Private: "rieng", Personal: true}},
 		Hosts: []model.Host{
-			{Meta: model.Meta{ID: "1"}, Name: "a", Addr: "1.1.1.1", Port: 22, GroupID: "g", Auth: model.AuthPassword, Password: "p", Note: "rieng tu"},
+			{Meta: model.Meta{ID: "1"}, Name: "a", Addr: "1.1.1.1", Port: 22, GroupID: "g", Auth: model.AuthPassword, Password: "p", Note: "rieng tu", ExpiresAt: "2027-01-05"},
 			{Meta: model.Meta{ID: "2"}, Name: "b", Addr: "1.1.1.2", Port: 22, GroupID: "g", Auth: model.AuthMachine},
 			{Meta: model.Meta{ID: "3"}, Name: "c", Addr: "1.1.1.3", Port: 22, GroupID: "g", Auth: model.AuthVault, KeyID: "k1"},
 			{Meta: model.Meta{ID: "4"}, Name: "khac", Addr: "1.1.1.4", Port: 22, Auth: model.AuthVault, KeyID: "k2"},
@@ -429,7 +444,7 @@ func TestSharePayloadLeavesPersonalKeyOut(t *testing.T) {
 		KnownHosts: []model.KnownHost{{Meta: model.Meta{ID: "x"}, Addr: "1.1.1.1:22"}, {Meta: model.Meta{ID: "y"}, Addr: "1.1.1.4:22"}},
 	}
 	p, blocked := sharePayload(d, "g", "toi@example.com")
-	if len(p.Hosts) != 2 || len(p.Keys) != 1 || p.Keys[0].ID != "k1" || len(p.KnownHosts) != 1 || p.Hosts[0].Note != "" {
+	if len(p.Hosts) != 2 || len(p.Keys) != 1 || p.Keys[0].ID != "k1" || len(p.KnownHosts) != 1 || p.Hosts[0].Note != "" || p.Hosts[0].ExpiresAt != "" {
 		t.Fatalf("payload: %+v", p)
 	}
 	if len(blocked) != 2 || blocked[0].ID != "2" || blocked[1].ID != "6" {
@@ -560,14 +575,125 @@ func TestGroupOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := a.GetSettings()
-	s.FontSize = 18
+	s.FontSize, s.TermTheme = 18, "nord"
 	if err := a.SaveSettings(s); err != nil { // must not lose the order
 		t.Fatal(err)
+	}
+	if got := a.GetSettings(); got.FontSize != 18 || got.TermTheme != "nord" {
+		t.Fatalf("settings: %+v", got)
 	}
 	if _, err := a.SaveGroup("", "Am"); err != nil { // a new group goes last
 		t.Fatal(err)
 	}
 	if got := order(); got != "Web CDN Game Am" {
 		t.Fatalf("after ordering: %s", got)
+	}
+}
+
+func TestCommandHistory(t *testing.T) {
+	dir := t.TempDir()
+	a, _ := testApp(t, dir)
+	if _, err := a.CreateVault(testMaster, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"ls -la", "mysql -pBiMat123", "ls -la", " khong-nho", "x", "hai\ndong"} {
+		a.AddCommand("h1", c)
+	}
+	want := []HistoryEntry{{"mysql -pBiMat123", "h1"}, {"ls -la", "h1"}}
+	if got := a.CommandHistory(); !slices.Equal(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	a.closeVault() // saves at once
+	if len(a.CommandHistory()) != 0 {
+		t.Fatal("history still in memory after locking")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "local", "history.dat"))
+	if err != nil || bytes.Contains(b, []byte("mysql")) {
+		t.Fatalf("history file: %v, readable: %v", err, bytes.Contains(b, []byte("mysql")))
+	}
+	c, _ := testApp(t, dir)
+	c.unlockRemembered()
+	if got := c.CommandHistory(); !slices.Equal(got, want) {
+		t.Fatalf("after restart: %+v", got)
+	}
+	for i := range maxHistory + 50 {
+		c.AddCommand("", fmt.Sprintf("lenh %d", i))
+	}
+	if n := len(c.CommandHistory()); n != maxHistory {
+		t.Fatalf("kept %d", n)
+	}
+	if err := c.ClearHistory(); err != nil || len(c.CommandHistory()) != 0 {
+		t.Fatal("not cleared", err)
+	}
+}
+
+func TestHostExpiry(t *testing.T) {
+	a, _ := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	g, err := a.SaveGroup("", "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := HostInput{Name: "Game 01", Addr: "203.0.113.10", User: "root", Auth: model.AuthPassword, Password: pw("x"), ExpiresAt: " 2028-02-29 "}
+	h, err := a.SaveHost(in)
+	if err != nil || h.ExpiresAt != "2028-02-29" {
+		t.Fatalf("save: %+v %v", h, err)
+	}
+
+	// Moving to a group sends the whole host back, date included, as toInput does.
+	in = HostInput{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, Auth: h.Auth, GroupID: g.ID, ExpiresAt: h.ExpiresAt}
+	if h, err = a.SaveHost(in); err != nil || h.ExpiresAt != "2028-02-29" || h.GroupID != g.ID {
+		t.Fatalf("move: %+v %v", h, err)
+	}
+	// Detecting the OS on connect writes the host directly and must keep the date too.
+	a.saveOS(h.ID, "debian")
+
+	for _, bad := range []string{"2027-02-29", "2027-13-01", "2027-1-5", "05/01/2027", "2027-01-05T00:00:00Z", "ngay mai"} {
+		in.ExpiresAt = bad
+		if _, err := a.SaveHost(in); err == nil {
+			t.Errorf("accepted date %q", bad)
+		}
+	}
+	l, _ := a.List()
+	if len(l.Hosts) != 1 || l.Hosts[0].ExpiresAt != "2028-02-29" {
+		t.Fatalf("a rejected date changed the host: %+v", l.Hosts)
+	}
+
+	c, err := a.DuplicateHost(h.ID)
+	if err != nil || c.ExpiresAt != "" {
+		t.Fatalf("duplicate must not copy the date: %+v %v", c, err)
+	}
+
+	in.ExpiresAt = ""
+	if h, err = a.SaveHost(in); err != nil || h.ExpiresAt != "" {
+		t.Fatalf("clear: %+v %v", h, err)
+	}
+}
+
+func TestLanguage(t *testing.T) {
+	defer i18n.Set(i18n.Vietnamese)
+	dir := t.TempDir()
+	a, _ := testApp(t, dir)
+	if l := a.Status().Lang; l != "" {
+		t.Fatalf("a new computer has no language yet, got %q", l)
+	}
+	if err := a.SetLanguage("en"); err != nil || a.Status().Lang != "en" || i18n.Lang() != "en" {
+		t.Fatal(err, a.Status().Lang)
+	}
+	if a.SetLanguage("xx") == nil {
+		t.Fatal("unknown language accepted")
+	}
+	b, _ := testApp(t, dir)
+	if l := b.Status().Lang; l != "en" {
+		t.Fatalf("not kept: %q", l)
+	}
+	if _, err := b.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(b.uiFile())
+	if c, _ := testApp(t, dir); c.Status().Lang != "vi" {
+		t.Fatal("a computer used before there was a choice stays Vietnamese")
 	}
 }

@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"termipug/internal/i18n"
 )
 
 type Kind string
@@ -49,19 +51,19 @@ type Entry struct {
 	HasOutput bool   `json:"hasOutput"`
 }
 
-// User-facing texts.
-const (
-	ResultInterrupted = "Bị ngắt giữa chừng"
-	ResultRunning     = "Đang diễn ra"
-	ResultAppClosed   = "Ứng dụng đóng khi phiên còn mở"
-)
+// User-facing texts. List computes ResultInterrupted and ResultRunning, so
+// they are in the current language; ResultAppClosed is written into the file
+// and stays in the language it was written in.
+func ResultInterrupted() string { return i18n.T("Bị ngắt giữa chừng") }
+func ResultRunning() string     { return i18n.T("Đang diễn ra") }
+func ResultAppClosed() string   { return i18n.T("Ứng dụng đóng khi phiên còn mở") }
 
 var (
-	ErrClosed        = errors.New("nhật ký đã đóng, hãy mở khóa lại ứng dụng")
-	ErrEnded         = errors.New("phiên này đã kết thúc, không ghi thêm nhật ký được")
-	ErrNotFound      = errors.New("không tìm thấy nhật ký này, có thể đã bị xóa")
-	ErrCorrupt       = errors.New("nhật ký bị hỏng hoặc đã bị sửa, không đọc được")
-	ErrUndecryptable = errors.New("không giải mã được nhật ký này, có thể nó được tạo bằng kho khác")
+	ErrClosed        = i18n.Error("nhật ký đã đóng, hãy mở khóa lại ứng dụng")
+	ErrEnded         = i18n.Error("phiên này đã kết thúc, không ghi thêm nhật ký được")
+	ErrNotFound      = i18n.Error("không tìm thấy nhật ký này, có thể đã bị xóa")
+	ErrCorrupt       = i18n.Error("nhật ký bị hỏng hoặc đã bị sửa, không đọc được")
+	ErrUndecryptable = i18n.Error("không giải mã được nhật ký này, có thể nó được tạo bằng kho khác")
 )
 
 const (
@@ -87,10 +89,10 @@ type Log struct {
 // vault SubKey). Nothing is read until List or Read is called.
 func Open(dir string, key []byte) (*Log, error) {
 	if len(key) != 32 {
-		return nil, errors.New("khóa nhật ký không hợp lệ (cần 32 byte)")
+		return nil, errors.New(i18n.T("khóa nhật ký không hợp lệ (cần 32 byte)"))
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("không tạo được thư mục nhật ký %s: %w", dir, err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("không tạo được thư mục nhật ký %s", dir), err)
 	}
 	rec, err := deriveAEAD(key, "records")
 	if err != nil {
@@ -117,12 +119,12 @@ func (l *Log) createFile() (string, []byte, *os.File, error) {
 			continue
 		}
 		if err != nil {
-			return "", nil, nil, fmt.Errorf("không tạo được file nhật ký: %w", err)
+			return "", nil, nil, fmt.Errorf("%s: %w", i18n.T("không tạo được file nhật ký"), err)
 		}
 		fid, _ := parseID(id)
 		return id, fid, f, nil
 	}
-	return "", nil, nil, errors.New("không tạo được file nhật ký")
+	return "", nil, nil, errors.New(i18n.T("không tạo được file nhật ký"))
 }
 
 func (l *Log) isClosed() bool {
@@ -154,7 +156,7 @@ func (l *Log) Event(kind Kind, title, result string, ok bool) error {
 	}
 	if err != nil {
 		os.Remove(l.path(id))
-		return fmt.Errorf("không ghi được nhật ký: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("không ghi được nhật ký"), err)
 	}
 	return nil
 }
@@ -170,10 +172,15 @@ func (l *Log) List() ([]Entry, error) {
 
 // indexItem caches what List needs about one file. Size tells whether the
 // file changed since it was inspected; files only ever grow.
+//
+// The cache holds no text of our own: an interrupted entry is marked Cut and
+// List adds ResultInterrupted in the current language. Entry was "e" when the
+// cache held that text; such items have no Entry now and are inspected again.
 type indexItem struct {
 	Size  int64  `json:"s"`
 	Bad   bool   `json:"b,omitempty"` // does not decrypt with this key
-	Entry *Entry `json:"e,omitempty"`
+	Cut   bool   `json:"c,omitempty"` // no end record: interrupted
+	Entry *Entry `json:"n,omitempty"`
 }
 
 func (l *Log) entries() ([]Entry, error) {
@@ -182,7 +189,7 @@ func (l *Log) entries() ([]Entry, error) {
 
 	des, err := os.ReadDir(l.dir)
 	if err != nil {
-		return nil, fmt.Errorf("không đọc được thư mục nhật ký: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("không đọc được thư mục nhật ký"), err)
 	}
 	active := map[string]Entry{}
 	l.mu.Lock()
@@ -205,6 +212,7 @@ func (l *Log) entries() ([]Entry, error) {
 			continue
 		}
 		if e, ok := active[id]; ok {
+			e.Result = ResultRunning()
 			out = append(out, e)
 			continue
 		}
@@ -225,6 +233,9 @@ func (l *Log) entries() ([]Entry, error) {
 		if !it.Bad {
 			e := *it.Entry
 			e.ID = id
+			if it.Cut {
+				e.Result = ResultInterrupted()
+			}
 			out = append(out, e)
 		}
 	}
@@ -293,8 +304,8 @@ func (l *Log) inspect(id string) (indexItem, error) {
 		}
 		break // end of file, torn tail, or a damaged record: stop here
 	}
-	e.End, e.OK, e.Result = last, false, ResultInterrupted
-	return indexItem{Entry: e}, nil
+	e.End, e.OK = last, false
+	return indexItem{Entry: e, Cut: true}, nil
 }
 
 func (l *Log) loadIndex() map[string]indexItem {
@@ -355,7 +366,7 @@ func (l *Log) Read(id string) (string, error) {
 		return "", ErrUndecryptable
 	}
 	if err != nil {
-		return "", fmt.Errorf("không đọc được nhật ký: %w", err)
+		return "", fmt.Errorf("%s: %w", i18n.T("không đọc được nhật ký"), err)
 	}
 	defer f.Close()
 
@@ -364,7 +375,7 @@ func (l *Log) Read(id string) (string, error) {
 	case err == errAuth || err == errTorn || err == io.EOF || (err == nil && typ != typeHeader):
 		return "", ErrUndecryptable
 	case err != nil:
-		return "", fmt.Errorf("không đọc được nhật ký: %w", err)
+		return "", fmt.Errorf("%s: %w", i18n.T("không đọc được nhật ký"), err)
 	}
 
 	var t textRenderer
@@ -377,7 +388,7 @@ func (l *Log) Read(id string) (string, error) {
 			return "", ErrCorrupt
 		}
 		if err != nil {
-			return "", fmt.Errorf("không đọc được nhật ký: %w", err)
+			return "", fmt.Errorf("%s: %w", i18n.T("không đọc được nhật ký"), err)
 		}
 		if typ == typeEnd {
 			break
@@ -390,7 +401,11 @@ func (l *Log) Read(id string) (string, error) {
 		case typeChunk:
 			t.Write(data)
 		case typeNote:
-			t.Note(string(data))
+			if string(data) == capMarker {
+				t.Note(capNote())
+			} else {
+				t.Note(string(data)) // written before capMarker
+			}
 		default:
 			return "", ErrCorrupt
 		}
@@ -425,7 +440,7 @@ func (l *Log) Prune(keepDays int) error {
 			continue
 		}
 		if err := os.Remove(l.path(e.ID)); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
-			firstErr = fmt.Errorf("không xóa được nhật ký cũ: %w", err)
+			firstErr = fmt.Errorf("%s: %w", i18n.T("không xóa được nhật ký cũ"), err)
 		}
 	}
 	return firstErr
@@ -447,7 +462,7 @@ func (l *Log) Close() error {
 
 	var firstErr error
 	for _, r := range open {
-		if err := r.End(false, ResultAppClosed); err != nil && err != ErrEnded && firstErr == nil {
+		if err := r.End(false, ResultAppClosed()); err != nil && err != ErrEnded && firstErr == nil {
 			firstErr = err
 		}
 		<-r.done // also waits for an End that another goroutine started

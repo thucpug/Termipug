@@ -4,34 +4,30 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import { Highlighter } from './highlight';
+import { LineTracker, type TrackerOptions } from './lineTracker';
+import type { TermTheme } from './themes';
 
-/** Colours from the design's Terminal screen (see docs/design.md). */
-export const THEME: ITheme = {
-  background: '#17181C',
-  foreground: '#E4E3DF',
-  cursor: '#E8B97A',
-  cursorAccent: '#17181C',
-  selectionBackground: '#4A4E58',
-  selectionInactiveBackground: '#34373F',
-  black: '#2B2E35',
-  red: '#F2A184',
-  green: '#A9CF8B',
-  yellow: '#E8B97A',
-  blue: '#8FB4E8',
-  magenta: '#D6A6E0',
-  cyan: '#7CC4D8',
-  white: '#E4E3DF',
-  brightBlack: '#7A7F8B',
-  brightRed: '#F7BBA5',
-  brightGreen: '#C2E2A8',
-  brightYellow: '#F3CF9C',
-  brightBlue: '#B1CDF2',
-  brightMagenta: '#E6C2EC',
-  brightCyan: '#A3DCEA',
-  brightWhite: '#F0EFEC',
-};
+const NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const;
+
+function xtermTheme(t: TermTheme): ITheme {
+  const out: ITheme = {
+    background: t.background,
+    foreground: t.foreground,
+    cursor: t.cursor,
+    cursorAccent: t.background,
+    selectionBackground: t.selection,
+    selectionInactiveBackground: t.selection + 'AA',
+  };
+  NAMES.forEach((n, i) => {
+    out[n] = t.normal[i];
+    out[`bright${n[0].toUpperCase()}${n.slice(1)}` as 'brightBlack'] = t.bright[i];
+  });
+  return out;
+}
 
 export interface TermOptions {
+  theme: TermTheme;
   fontFamily: string;
   fontSize: number;
   onData(s: string): void;
@@ -47,13 +43,14 @@ export class TermView {
   private fitter = new FitAddon();
   private searcher = new SearchAddon();
   private subs: { dispose(): void }[] = [];
+  private marks: Highlighter;
 
   constructor(el: HTMLElement, o: TermOptions) {
     this.term = new Terminal({
       fontFamily: `'${o.fontFamily}', 'Cascadia Mono', Consolas, 'Courier New', monospace`,
       fontSize: o.fontSize,
       lineHeight: 1.2,
-      theme: THEME,
+      theme: xtermTheme(o.theme),
       cursorBlink: !matchMedia('(prefers-reduced-motion: reduce)').matches,
       scrollback: 5000,
       allowProposedApi: true,
@@ -63,6 +60,8 @@ export class TermView {
     this.term.loadAddon(this.fitter);
     this.term.loadAddon(this.searcher);
     this.term.open(el);
+    this.marks = new Highlighter(this.term, o.theme);
+    this.subs.push(this.marks);
     // The app shortcuts must win before xterm turns keys into input. Composition
     // events (IME such as Unikey) are never touched here.
     this.term.attachCustomKeyEventHandler((e) => {
@@ -103,6 +102,38 @@ export class TermView {
   setFont(family: string, size: number) {
     this.term.options.fontFamily = `'${family}', 'Cascadia Mono', Consolas, 'Courier New', monospace`;
     this.term.options.fontSize = size;
+  }
+
+  /** Not inside a full-screen program such as vim. */
+  atShell() {
+    return this.term.buffer.active.type === 'normal';
+  }
+
+  track(o: TrackerOptions): LineTracker {
+    const t = new LineTracker(this.term, o);
+    this.subs.push(t);
+    return t;
+  }
+
+  /** Where the cursor is, in px from box, and the size of a cell; null when scrolled away from it. */
+  cursorBox(box: HTMLElement) {
+    const el = this.term.element?.querySelector('.xterm-screen');
+    const b = this.term.buffer.active;
+    if (!el || b.viewportY !== b.baseY) return null;
+    const r = el.getBoundingClientRect();
+    const o = box.getBoundingClientRect();
+    const w = r.width / this.cols;
+    const h = r.height / this.rows;
+    return { x: r.left - o.left + b.cursorX * w, y: r.top - o.top + b.cursorY * h, w, h, room: this.cols - b.cursorX, below: o.bottom - r.top - (b.cursorY + 1) * h };
+  }
+
+  highlight(on: boolean) {
+    this.marks.enable(on);
+  }
+
+  setTheme(t: TermTheme) {
+    this.term.options.theme = xtermTheme(t);
+    this.marks.setTheme(t);
   }
 
   /** Repaints everything; used when a hidden tab is shown again. */

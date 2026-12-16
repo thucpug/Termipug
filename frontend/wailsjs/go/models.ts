@@ -61,6 +61,20 @@ export namespace main {
 	        this.sharedBy = source["sharedBy"];
 	    }
 	}
+	export class HistoryEntry {
+	    cmd: string;
+	    host: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cmd = source["cmd"];
+	        this.host = source["host"];
+	    }
+	}
 	export class HostInput {
 	    id: string;
 	    name: string;
@@ -75,6 +89,7 @@ export namespace main {
 	    osManual: boolean;
 	    note: string;
 	    legacyAlgos: boolean;
+	    expiresAt: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HostInput(source);
@@ -95,6 +110,7 @@ export namespace main {
 	        this.osManual = source["osManual"];
 	        this.note = source["note"];
 	        this.legacyAlgos = source["legacyAlgos"];
+	        this.expiresAt = source["expiresAt"];
 	    }
 	}
 	export class HostView {
@@ -110,6 +126,7 @@ export namespace main {
 	    osManual: boolean;
 	    note: string;
 	    legacyAlgos: boolean;
+	    expiresAt: string;
 	    lastUsed: number;
 	    hasPassword: boolean;
 	    readOnly: boolean;
@@ -133,6 +150,7 @@ export namespace main {
 	        this.osManual = source["osManual"];
 	        this.note = source["note"];
 	        this.legacyAlgos = source["legacyAlgos"];
+	        this.expiresAt = source["expiresAt"];
 	        this.lastUsed = source["lastUsed"];
 	        this.hasPassword = source["hasPassword"];
 	        this.readOnly = source["readOnly"];
@@ -303,6 +321,9 @@ export namespace main {
 	export class Settings {
 	    fontFamily: string;
 	    fontSize: number;
+	    termTheme: string;
+	    noSuggest: boolean;
+	    noHighlight: boolean;
 	    copyOnSelect: boolean;
 	    logOutput: boolean;
 	    logKeepDays: number;
@@ -317,6 +338,9 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.fontFamily = source["fontFamily"];
 	        this.fontSize = source["fontSize"];
+	        this.termTheme = source["termTheme"];
+	        this.noSuggest = source["noSuggest"];
+	        this.noHighlight = source["noHighlight"];
 	        this.copyOnSelect = source["copyOnSelect"];
 	        this.logOutput = source["logOutput"];
 	        this.logKeepDays = source["logKeepDays"];
@@ -367,6 +391,7 @@ export namespace main {
 	    sync: gdrive.State;
 	    google: boolean;
 	    version: string;
+	    lang: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -378,6 +403,7 @@ export namespace main {
 	        this.sync = this.convertValues(source["sync"], gdrive.State);
 	        this.google = source["google"];
 	        this.version = source["version"];
+	        this.lang = source["lang"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -397,6 +423,28 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class UploadPlan {
+	    dir: string;
+	    guessed: boolean;
+	    writable: boolean;
+	    files: number;
+	    bytes: number;
+	    existing: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new UploadPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dir = source["dir"];
+	        this.guessed = source["guessed"];
+	        this.writable = source["writable"];
+	        this.files = source["files"];
+	        this.bytes = source["bytes"];
+	        this.existing = source["existing"];
+	    }
 	}
 
 }

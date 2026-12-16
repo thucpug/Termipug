@@ -29,6 +29,10 @@ func main() {
 		OnDomReady:       app.domReady,
 		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
+		// Not DisableWebViewDrop: on Windows Wails gets the paths from the drop
+		// event of the page, which that option turns off. frontend/src/lib/drop.svelte.ts
+		// keeps the webview from opening dropped files.
+		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               app.instanceID(),
 			OnSecondInstanceLaunch: app.secondInstance,

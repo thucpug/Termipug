@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"termipug/internal/i18n"
 )
 
 // writeFile replaces path atomically.
@@ -102,7 +104,7 @@ func loadSealedKey(path string, wrap []byte) ([]byte, error) {
 			}
 		}
 		if err := os.Rename(path, path+".old"); err != nil {
-			return nil, errors.New("không thay được khóa log cũ: " + err.Error())
+			return nil, errors.New(i18n.T("không thay được khóa log cũ: %v", err))
 		}
 	}
 	key := make([]byte, 32)

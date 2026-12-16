@@ -1,10 +1,16 @@
 <script lang="ts">
+  import type { LineTracker } from '../lib/lineTracker';
+  import { nextWord, suggest } from '../lib/suggest';
+  import ThemePicker from '../components/ThemePicker.svelte';
+  import { themeOf } from '../lib/themes';
   import { onMount, tick } from 'svelte';
   import DistroLogo from '../components/DistroLogo.svelte';
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
+  import UploadDrop from '../components/UploadDrop.svelte';
   import { api, binaryToB64, copyText, errText, readClipboard, textToB64 } from '../lib/api';
-  import { app, closeTab, loadList, openPanel, retry, toast, type Tab } from '../lib/state.svelte';
+  import { t } from '../lib/i18n.svelte';
+  import { app, closeTab, commandHistory, loadList, openPanel, rememberCommand, retry, setSuggestList, stopRetry, toast, type Tab } from '../lib/state.svelte';
   import { fmtClock, fmtDate, fmtDuration, keyTypeName } from '../lib/text';
   import type { TermView } from '../lib/term';
 
@@ -18,16 +24,17 @@
   let sentSize = '';
 
   const visible = $derived(app.active === tab.key);
+  const theme = $derived(themeOf(app.settings?.termTheme));
   const os = $derived((tab.hostId && app.hostById(tab.hostId)?.os) || tab.os);
   const showTerm = $derived(tab.state === 'open' || (tab.everOpen && (tab.state === 'lost' || tab.state === 'connecting')));
 
   // clock for "2 giây" / "14 phút"
   let now = $state(Date.now());
   $effect(() => {
-    const fast = tab.state === 'connecting';
-    const t = setInterval(() => (now = Date.now()), fast ? 1000 : 15000);
+    const fast = tab.state === 'connecting' || tab.retryAt > 0;
+    const timer = setInterval(() => (now = Date.now()), fast ? 1000 : 15000);
     now = Date.now();
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   });
 
   // ---------- xterm ----------
@@ -40,9 +47,13 @@
       .then(({ TermView }) => {
         if (dead || !host) return;
         view = new TermView(host, {
+          theme,
           fontFamily: app.settings?.fontFamily || 'Cascadia Mono',
           fontSize: app.termFontSize,
-          onData: (s) => send(textToB64(s)),
+          onData: (s) => {
+            tracker?.input(s);
+            send(textToB64(s));
+          },
           onBinary: (s) => send(binaryToB64(s)),
           onResize: (c, r) => pushSize(c, r),
           onKey,
@@ -52,6 +63,8 @@
             if (app.settings?.copyOnSelect) selTimer = window.setTimeout(() => void copyText(s), 200);
           },
         });
+        view.highlight(!app.settings?.noHighlight);
+        tracker = view.track({ onChange: onLine, onCommand, latency: () => tab.latency || 50 });
         tab.sink = (b) => view?.write(b, () => ack(b.length));
         for (const b of tab.pending) tab.sink(b);
         tab.pending = [];
@@ -139,7 +152,93 @@
     refit();
   });
 
+  $effect(() => {
+    const th = theme;
+    if (ready) view?.setTheme(th);
+  });
+
+  $effect(() => {
+    const on = !app.settings?.noHighlight;
+    if (ready) view?.highlight(on);
+  });
+
+  // ---------- command suggestions ----------
+  let tracker: LineTracker | undefined;
+  let screenEl = $state<HTMLDivElement>();
+  let hints = $state.raw<{ line: string; cmds: string[]; box: NonNullable<ReturnType<TermView['cursorBox']>> } | null>(null);
+  let picked = $state(-1); // highlighted row of the list, -1 for none
+  const suggesting = $derived(!app.settings?.noSuggest);
+
+  function onLine(line: string | null, drawn: boolean) {
+    if (!drawn || !line || !suggesting || !visible || !screenEl) {
+      // Keep what is shown while the next letter of it is on its way: no flicker.
+      if (line === null || !hints?.cmds[0]?.startsWith(line) || line.length < hints.line.length) hints = null;
+      return;
+    }
+    const cmds = suggest(line, tab.hostId, commandHistory(), app.suggestList ? 8 : 1);
+    const box = cmds.length ? view?.cursorBox(screenEl) : null;
+    if (hints?.line !== line) picked = -1;
+    hints = box ? { line, cmds, box } : null;
+  }
+
+  function onCommand(cmd: string) {
+    if (suggesting) rememberCommand(tab.hostId, cmd);
+  }
+
+  /** Types the rest of a suggestion. The tracked line counts keys still on their way. */
+  function accept(cmd: string | undefined, word = false) {
+    const line = tracker?.line;
+    if (!cmd || line === null || line === undefined || !cmd.startsWith(line) || cmd === line) return false;
+    const rest = cmd.slice(line.length);
+    const s = word ? nextWord(rest) : rest;
+    hints = null;
+    tracker?.input(s);
+    send(textToB64(s));
+    return true;
+  }
+
+  function suggestKey(e: KeyboardEvent): boolean {
+    if (e.altKey || e.metaKey || e.shiftKey) return false;
+    if (e.key === 'F2' && !e.ctrlKey && suggesting && view?.atShell()) {
+      setSuggestList(!app.suggestList);
+      hints = null;
+      tracker?.refresh();
+      return true;
+    }
+    if (!hints) return false;
+    const best = hints.cmds[Math.max(picked, 0)];
+    if (e.key === 'ArrowRight') return accept(best, e.ctrlKey);
+    if (e.ctrlKey) return false;
+    if (e.key === 'End') return accept(best);
+    if (!app.suggestList) return false;
+    if (e.key === 'ArrowDown' && picked < hints.cmds.length - 1) return (picked++, true);
+    if (e.key === 'ArrowUp' && picked >= 0) return (picked--, true);
+    if (e.key === 'Enter' && picked >= 0) return accept(best);
+    if (e.key === 'Escape') return ((hints = null), true);
+    return false;
+  }
+
+  // ---------- colour scheme popover ----------
+  let picking = $state(false);
+  let pickEl = $state<HTMLDivElement>();
+
+  function pickOutside(e: PointerEvent) {
+    if (picking && !pickEl?.contains(e.target as Node)) picking = false;
+  }
+
+  function pickKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !picking) return;
+    e.preventDefault();
+    e.stopPropagation();
+    picking = false;
+    view?.focus();
+  }
+
   function onKey(e: KeyboardEvent): boolean {
+    if (suggestKey(e)) {
+      e.preventDefault();
+      return true;
+    }
     const k = e.key.toLowerCase();
     if (e.ctrlKey && e.shiftKey && !e.altKey && k === 'c') {
       e.preventDefault();
@@ -181,9 +280,9 @@
 
   async function pasteClipboard() {
     try {
-      const t = await readClipboard();
+      const text = await readClipboard();
       // xterm's paste handles bracketed paste and line endings
-      if (t && tab.state === 'open') view?.paste(t);
+      if (text && tab.state === 'open') view?.paste(text);
     } catch (e) {
       toast(errText(e));
     }
@@ -260,7 +359,7 @@
 
   function sendPassword() {
     if (!pw) {
-      answerErr = 'Nhập mật khẩu.';
+      answerErr = t('Nhập mật khẩu.');
       return;
     }
     const p = pw;
@@ -305,7 +404,7 @@
       tab.os = v.os;
       saving = false;
       await loadList();
-      toast(`Đã lưu ${v.name}.`);
+      toast(() => t('Đã lưu {0}.', v.name));
     } catch (e) {
       quickErr = errText(e);
     } finally {
@@ -316,39 +415,54 @@
   const STATUS = $derived.by(() => {
     switch (tab.state) {
       case 'open':
-        return { color: '#7CC4D8', text: `Đã kết nối ${fmtDuration(now - (tab.startedAt || now))}` };
+        return { color: '#7CC4D8', text: t('Đã kết nối {0}', fmtDuration(now - (tab.startedAt || now))) };
       case 'connecting':
-        return { color: '#E8B97A', text: tab.everOpen ? 'Đang kết nối lại' : 'Đang kết nối' };
+        return { color: '#E8B97A', text: tab.everOpen ? t('Đang kết nối lại') : t('Đang kết nối') };
       case 'hostkey':
-        return { color: '#E8B97A', text: 'Chờ xác nhận' };
+        return { color: '#E8B97A', text: t('Chờ xác nhận') };
       case 'hostkey-changed':
-        return { color: '#F2A184', text: 'Đã chặn kết nối' };
+        return { color: '#F2A184', text: t('Đã chặn kết nối') };
       case 'password':
-        return { color: '#F2A184', text: 'Chưa đăng nhập' };
+        return { color: '#F2A184', text: t('Chưa đăng nhập') };
       default:
-        return { color: '#F2A184', text: tab.everOpen ? 'Mất kết nối' : 'Không kết nối được' };
+        return { color: '#F2A184', text: tab.everOpen ? t('Mất kết nối') : t('Không kết nối được') };
     }
   });
 </script>
 
-<section class="tabview" class:hidden={!visible} aria-label="Terminal {tab.title}">
-  <h1 class="sr-only">Terminal {tab.title}</h1>
-  <div class="screen">
+<svelte:window onpointerdown={pickOutside} onkeydowncapture={pickKey} />
+
+<section class="tabview" class:hidden={!visible} data-drop={tab.key} aria-label={t('Terminal {0}', tab.title)}>
+  <h1 class="sr-only">{t('Terminal {0}', tab.title)}</h1>
+  <div class="screen" bind:this={screenEl} style:background={showTerm ? theme.background : undefined}>
+    {#if hints && showTerm}
+      {@const b = hints.box}
+      {#if app.suggestList}
+        <div class="sugs" role="listbox" aria-label={t('Gợi ý lệnh')} style:left="{Math.max(12, b.x - hints.line.length * b.w)}px" style:top={b.below > 300 ? `${b.y + b.h + 4}px` : undefined} style:bottom={b.below > 300 ? undefined : `calc(100% - ${b.y - 4}px)`}>
+          {#each hints.cmds as cmd, i (cmd)}
+            <button class="sug mono" class:on={picked === i} type="button" role="option" aria-selected={picked === i} tabindex="-1" onpointerdown={(e) => { e.preventDefault(); accept(cmd); }}><b>{cmd.slice(0, hints.line.length)}</b>{cmd.slice(hints.line.length)}</button>
+          {/each}
+          <div class="sughint">{t('↑↓ chọn, Enter để điền, F2 về kiểu chữ mờ')}</div>
+        </div>
+      {:else}
+        <span class="ghosttext" aria-hidden="true" style:left="{b.x}px" style:top="{b.y}px" style:max-width="{b.room * b.w}px" style:line-height="{b.h}px" style:font-family="'{app.settings?.fontFamily || 'Cascadia Mono'}', 'Cascadia Mono', Consolas, monospace" style:font-size="{app.termFontSize}px" style:color={theme.foreground}>{hints.cmds[0].slice(hints.line.length)}</span>
+      {/if}
+    {/if}
     <!-- xterm lives here for the whole life of the tab, hidden or not -->
     <div class="xterm-host" class:off={!showTerm} bind:this={host} oncontextmenu={onContext} role="presentation"></div>
 
     {#if loadErr}
-      <p class="err loaderr" role="alert">Không mở được terminal: {loadErr}</p>
+      <p class="err loaderr" role="alert">{t('Không mở được terminal: {0}', loadErr)}</p>
     {/if}
 
     {#if searchOpen && showTerm}
       <div class="search" role="search">
-        <label for="fs-{tab.key}" class="sr-only">Tìm trong terminal</label>
-        <input id="fs-{tab.key}" bind:this={searchEl} class="input" bind:value={q} onkeydown={searchKey} oninput={() => find()} placeholder="Tìm trong terminal" autocomplete="off" spellcheck="false" aria-invalid={notFound} />
-        <button class="ghost sb" type="button" aria-label="Kết quả trước" onclick={() => find(true)}><Icon name="up" size={15} /></button>
-        <button class="ghost sb" type="button" aria-label="Kết quả sau" onclick={() => find()}><Icon name="down" size={15} /></button>
-        <button class="ghost sb" type="button" aria-label="Đóng tìm kiếm" onclick={closeSearch}><Icon name="close" size={15} /></button>
-        {#if notFound}<span class="nf" role="status">Không thấy</span>{/if}
+        <label for="fs-{tab.key}" class="sr-only">{t('Tìm trong terminal')}</label>
+        <input id="fs-{tab.key}" bind:this={searchEl} class="input" bind:value={q} onkeydown={searchKey} oninput={() => find()} placeholder={t('Tìm trong terminal')} autocomplete="off" spellcheck="false" aria-invalid={notFound} />
+        <button class="ghost sb" type="button" aria-label={t('Kết quả trước')} onclick={() => find(true)}><Icon name="up" size={15} /></button>
+        <button class="ghost sb" type="button" aria-label={t('Kết quả sau')} onclick={() => find()}><Icon name="down" size={15} /></button>
+        <button class="ghost sb" type="button" aria-label={t('Đóng tìm kiếm')} onclick={closeSearch}><Icon name="close" size={15} /></button>
+        {#if notFound}<span class="nf" role="status">{t('Không thấy')}</span>{/if}
       </div>
     {/if}
 
@@ -358,49 +472,49 @@
           {#if tab.state === 'connecting'}
             <div class="chead">
               <DistroLogo {os} size={54} />
-              <div><h2>Đang kết nối {tab.title}</h2><span class="sub">{tab.message || 'Đang kết nối'}, {fmtDuration(now - tab.connectingSince)}</span></div>
+              <div><h2>{t('Đang kết nối {0}', tab.title)}</h2><span class="sub">{tab.message || t('Đang kết nối')}, {fmtDuration(now - tab.connectingSince)}</span></div>
             </div>
-            <div class="bar" role="progressbar" aria-label="Đang kết nối"><div class="fill"></div></div>
-            <div class="btns"><button class="btn" type="button" onclick={() => closeTab(tab)}>Hủy</button></div>
+            <div class="bar" role="progressbar" aria-label={t('Đang kết nối')}><div class="fill"></div></div>
+            <div class="btns"><button class="btn" type="button" onclick={() => closeTab(tab)}>{t('Hủy')}</button></div>
           {:else if tab.state === 'hostkey' && tab.hostKey}
             <div class="chead">
               <DistroLogo {os} size={54} />
-              <div><h2>Lần đầu kết nối {tab.title}</h2><span class="sub">Hãy xác nhận đây đúng là VPS của bạn</span></div>
+              <div><h2>{t('Lần đầu kết nối {0}', tab.title)}</h2><span class="sub">{t('Hãy xác nhận đây đúng là VPS của bạn')}</span></div>
             </div>
             <div class="fpbox">
-              <span class="fl">Fingerprint {keyTypeName(tab.hostKey.type)} của VPS</span>
+              <span class="fl">{t('Fingerprint {0} của VPS', keyTypeName(tab.hostKey.type))}</span>
               <span class="fv mono">{tab.hostKey.fingerprint}</span>
             </div>
-            <p class="body">Nếu nhà cung cấp VPS có ghi fingerprint, hãy so hai bên. Termipug sẽ nhớ và báo khi nó thay đổi.</p>
+            <p class="body">{t('Nếu nhà cung cấp VPS có ghi fingerprint, hãy so hai bên. Termipug sẽ nhớ và báo khi nó thay đổi.')}</p>
             <p class="err" role="alert">{answerErr}</p>
             <div class="btns">
-              <button class="btn primary" type="button" onclick={() => trust(true)} disabled={busy}>Tin và kết nối</button>
-              <button class="btn" type="button" onclick={() => trust(false)} disabled={busy}>Hủy</button>
+              <button class="btn primary" type="button" onclick={() => trust(true)} disabled={busy}>{t('Tin và kết nối')}</button>
+              <button class="btn" type="button" onclick={() => trust(false)} disabled={busy}>{t('Hủy')}</button>
             </div>
           {:else if tab.state === 'hostkey-changed' && tab.hostKey}
             <div class="chead">
               <span class="warntile"><Icon name="warn" size={28} stroke="#F2A184" /></span>
-              <div><h2>Đã chặn: {tab.title} đổi key</h2><span class="sub">Chưa gửi mật khẩu nào</span></div>
+              <div><h2>{t('Đã chặn: {0} đổi key', tab.title)}</h2><span class="sub">{t('Chưa gửi mật khẩu nào')}</span></div>
             </div>
-            <p class="body">Chuyện này bình thường nếu bạn vừa cài lại VPS. Nếu không, có thể ai đó đang giả làm VPS của bạn.</p>
+            <p class="body">{t('Chuyện này bình thường nếu bạn vừa cài lại VPS. Nếu không, có thể ai đó đang giả làm VPS của bạn.')}</p>
             <div class="fpbox">
-              <span class="fl">Key đã tin{tab.hostKey.oldAddedAt ? ` từ ${fmtDate(tab.hostKey.oldAddedAt)}` : ''}</span>
+              <span class="fl">{tab.hostKey.oldAddedAt ? t('Key đã tin từ {0}', fmtDate(tab.hostKey.oldAddedAt)) : t('Key đã tin')}</span>
               <span class="fv mono">{tab.hostKey.oldFingerprint}</span>
             </div>
             <div class="fpbox bad">
-              <span class="fl">Key VPS đưa ra lần này</span>
+              <span class="fl">{t('Key VPS đưa ra lần này')}</span>
               <span class="fv mono">{tab.hostKey.fingerprint}</span>
             </div>
             <p class="err" role="alert">{answerErr}</p>
             <div class="btns">
-              <button class="btn primary" type="button" onclick={() => trust(false)} disabled={busy}>Đóng</button>
-              <button class="btn danger" type="button" onclick={() => trust(true)} disabled={busy}>Tôi vừa cài lại VPS, tin key mới</button>
+              <button class="btn primary" type="button" onclick={() => trust(false)} disabled={busy}>{t('Đóng')}</button>
+              <button class="btn danger" type="button" onclick={() => trust(true)} disabled={busy}>{t('Tôi vừa cài lại VPS, tin key mới')}</button>
             </div>
           {:else if tab.state === 'password'}
             <div class="chead">
               <DistroLogo {os} size={54} />
               <div>
-                <h2>{tab.canSave ? `Không đăng nhập được ${tab.title}` : `Cần mật khẩu để vào ${tab.title}`}</h2>
+                <h2>{tab.canSave ? t('Không đăng nhập được {0}', tab.title) : t('Cần mật khẩu để vào {0}', tab.title)}</h2>
                 {#if tab.message}<span class="sub">{tab.message}</span>{/if}
               </div>
             </div>
@@ -413,31 +527,31 @@
               }}
             >
               <div class="field">
-                <label for="cp-{tab.key}">{tab.canSave ? 'Mật khẩu khác' : 'Mật khẩu'}</label>
-                <PasswordInput id="cp-{tab.key}" bind:value={pw} placeholder="Nhập mật khẩu" invalid={!!answerErr} autofocus={visible} describedby="cp-err-{tab.key}" />
+                <label for="cp-{tab.key}">{tab.canSave ? t('Mật khẩu khác') : t('Mật khẩu')}</label>
+                <PasswordInput id="cp-{tab.key}" bind:value={pw} placeholder={t('Nhập mật khẩu')} invalid={!!answerErr} autofocus={visible} describedby="cp-err-{tab.key}" />
               </div>
               {#if tab.canSave && !tab.quick}
-                <label class="check" for="cs-{tab.key}"><input id="cs-{tab.key}" type="checkbox" bind:checked={savePw} /><span>Lưu mật khẩu này cho {tab.title}</span></label>
+                <label class="check" for="cs-{tab.key}"><input id="cs-{tab.key}" type="checkbox" bind:checked={savePw} /><span>{t('Lưu mật khẩu này cho {0}', tab.title)}</span></label>
               {/if}
               <p class="err" id="cp-err-{tab.key}" role="alert">{answerErr}</p>
               <div class="btns">
-                <button class="btn primary" type="submit" disabled={busy}>Thử lại</button>
+                <button class="btn primary" type="submit" disabled={busy}>{t('Thử lại')}</button>
                 {#if tab.hostId}
-                  <button class="btn" type="button" onclick={() => cancelPassword(true)} disabled={busy}>Sửa host</button>
+                  <button class="btn" type="button" onclick={() => cancelPassword(true)} disabled={busy}>{t('Sửa host')}</button>
                 {:else}
-                  <button class="btn" type="button" onclick={() => cancelPassword(false)} disabled={busy}>Hủy</button>
+                  <button class="btn" type="button" onclick={() => cancelPassword(false)} disabled={busy}>{t('Hủy')}</button>
                 {/if}
               </div>
             </form>
           {:else}
             <div class="chead">
               <span class="warntile"><Icon name="warn" size={28} stroke="#F2A184" /></span>
-              <div><h2>Không kết nối được {tab.title}</h2>{#if tab.message}<span class="sub">{tab.message}</span>{/if}</div>
+              <div><h2>{t('Không kết nối được {0}', tab.title)}</h2>{#if tab.message}<span class="sub">{tab.message}</span>{/if}</div>
             </div>
             <div class="btns">
-              <button class="btn primary" type="button" onclick={again}>Thử lại</button>
-              {#if tab.hostId}<button class="btn" type="button" onclick={editHost}>Sửa host</button>{/if}
-              <button class="btn" type="button" onclick={() => closeTab(tab)}>Đóng tab</button>
+              <button class="btn primary" type="button" onclick={again}>{t('Thử lại')}</button>
+              {#if tab.hostId}<button class="btn" type="button" onclick={editHost}>{t('Sửa host')}</button>{/if}
+              <button class="btn" type="button" onclick={() => closeTab(tab)}>{t('Đóng tab')}</button>
             </div>
           {/if}
         </div>
@@ -449,17 +563,18 @@
     <div class="lostbar" role="status">
       <span class="lb-text">
         <Icon name="warn" size={20} stroke="#F2A184" />
-        <span><strong>Mất kết nối lúc {fmtClock(tab.lostAt || Date.now())}</strong><span class="lb-sub">{tab.message || 'Kết nối bị ngắt'}. Nội dung ở trên vẫn còn.</span></span>
+        <span><strong>{t('Mất kết nối lúc {0}', fmtClock(tab.lostAt || Date.now()))}</strong><span class="lb-sub">{#if tab.retryAt}{t('Tự kết nối lại sau {0} giây. Nội dung ở trên vẫn còn.', Math.max(1, Math.ceil((tab.retryAt - now) / 1000)))}{:else if tab.message}{t('{0}. Nội dung ở trên vẫn còn.', tab.message.replace(/\.$/, ''))}{:else}{t('Kết nối bị ngắt. Nội dung ở trên vẫn còn.')}{/if}</span></span>
       </span>
       <div class="btns">
-        <button class="btn primary" type="button" onclick={again}>Kết nối lại</button>
-        <button class="btn" type="button" onclick={() => closeTab(tab)}>Đóng tab</button>
+        <button class="btn primary" type="button" onclick={again}>{tab.retryAt ? t('Kết nối ngay') : t('Kết nối lại')}</button>
+        {#if tab.retryAt}<button class="btn" type="button" onclick={() => stopRetry(tab)}>{t('Dừng thử lại')}</button>{/if}
+        <button class="btn" type="button" onclick={() => closeTab(tab)}>{t('Đóng tab')}</button>
       </div>
     </div>
   {:else if showTerm && tab.state === 'connecting'}
     <div class="lostbar info" role="status">
-      <span class="lb-text"><span class="spin"></span><strong>Đang kết nối lại{tab.message ? `: ${tab.message}` : ''}</strong></span>
-      <div class="btns"><button class="btn" type="button" onclick={() => closeTab(tab)}>Đóng tab</button></div>
+      <span class="lb-text"><span class="spin"></span><strong>{tab.message ? t('Đang kết nối lại: {0}', tab.message) : t('Đang kết nối lại')}</strong></span>
+      <div class="btns"><button class="btn" type="button" onclick={() => closeTab(tab)}>{t('Đóng tab')}</button></div>
     </div>
   {/if}
 
@@ -472,13 +587,15 @@
         void saveQuick();
       }}
     >
-      <label for="qn-{tab.key}">Tên host</label>
+      <label for="qn-{tab.key}">{t('Tên host')}</label>
       <input id="qn-{tab.key}" class="input" bind:value={quickName} placeholder={tab.title} autocomplete="off" aria-describedby="qn-err-{tab.key}" />
-      <button class="btn primary" type="submit" disabled={busy}>Lưu</button>
-      <button class="btn" type="button" onclick={() => (saving = false)}>Hủy</button>
+      <button class="btn primary" type="submit" disabled={busy}>{t('Lưu')}</button>
+      <button class="btn" type="button" onclick={() => (saving = false)}>{t('Hủy')}</button>
       <span class="err" id="qn-err-{tab.key}" role="alert">{quickErr}</span>
     </form>
   {/if}
+
+  <UploadDrop {tab} />
 
   <footer class:open={tab.state === 'open'}>
     <div class="fl-left">
@@ -486,19 +603,27 @@
       <span class="mono tgt">{tab.target}</span>
       {#if tab.state === 'open'}
         {#if tab.latency}<span class="num">{tab.latency} ms</span>{/if}
-        {#if app.settings?.logOutput}<span>Đang ghi log</span>{/if}
+        {#if app.settings?.logOutput}<span>{t('Đang ghi log')}</span>{/if}
       {/if}
     </div>
     {#if tab.state === 'open'}
       <div class="fl-right">
         {#if tab.quick && !saving}
-          <button class="ghost fb" type="button" onclick={() => { saving = true; quickName = ''; quickErr = ''; }}>Lưu host</button>
+          <button class="ghost fb" type="button" onclick={() => { saving = true; quickName = ''; quickErr = ''; }}>{t('Lưu host')}</button>
         {/if}
-        <button class="ghost fb" type="button" onclick={openSearch} title="Ctrl+F"><Icon name="search" size={15} />Tìm</button>
-        <button class="ghost fa" type="button" onclick={() => zoom(-1)} aria-label="Giảm cỡ chữ" title="Ctrl -" style:font-size="12px">A</button>
-        <span class="num size" aria-label="Cỡ chữ {app.termFontSize}">{app.termFontSize}</span>
-        <button class="ghost fa" type="button" onclick={() => zoom(1)} aria-label="Tăng cỡ chữ" title="Ctrl +" style:font-size="17px">A</button>
-        <button class="ghost fb warn" type="button" onclick={() => closeTab(tab)}>Ngắt kết nối</button>
+        <button class="ghost fb" type="button" onclick={openSearch} title="Ctrl+F"><Icon name="search" size={15} />{t('Tìm')}</button>
+        <div class="pickwrap" bind:this={pickEl}>
+          <button class="ghost fb" type="button" aria-expanded={picking} onclick={() => (picking = !picking)}>
+            <span class="pal" aria-hidden="true">{#each [1, 3, 4] as i (i)}<i style:background={theme.normal[i]}></i>{/each}</span>{t('Màu')}
+          </button>
+          {#if picking}
+            <div class="pickbox" role="dialog" aria-label={t('Chọn tone màu terminal')} tabindex="-1"><ThemePicker /></div>
+          {/if}
+        </div>
+        <button class="ghost fa" type="button" onclick={() => zoom(-1)} aria-label={t('Giảm cỡ chữ')} title="Ctrl -" style:font-size="12px">A</button>
+        <span class="num size" aria-label={t('Cỡ chữ {0}', app.termFontSize)}>{app.termFontSize}</span>
+        <button class="ghost fa" type="button" onclick={() => zoom(1)} aria-label={t('Tăng cỡ chữ')} title="Ctrl +" style:font-size="17px">A</button>
+        <button class="ghost fb warn" type="button" onclick={() => closeTab(tab)}>{t('Ngắt kết nối')}</button>
       </div>
     {/if}
   </footer>
@@ -511,7 +636,7 @@
   .xterm-host { position: absolute; inset: 16px 8px 8px 20px; }
   .xterm-host.off { visibility: hidden; }
   .xterm-host :global(.xterm) { height: 100%; }
-  .xterm-host :global(.xterm-viewport) { background: var(--bg) !important; }
+  .xterm-host :global(.xterm-viewport) { background: transparent !important; } /* the screen behind has the theme's colour */
   .loaderr { position: absolute; top: 16px; left: 20px; }
 
   .search {
@@ -562,6 +687,22 @@
   .num { font-variant-numeric: tabular-nums; }
   .fl-right { display: flex; align-items: center; gap: 2px; }
   .fb { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; }
+  .pal { display: flex; gap: 3px; }
+  .pal i { width: 8px; height: 8px; border-radius: 50%; }
+  .pickwrap { position: relative; }
+  .pickbox {
+    position: absolute; right: -80px; bottom: calc(100% + 10px); z-index: 20; width: min(500px, calc(100vw - 40px)); padding: 14px;
+    border-radius: var(--r-card); background: var(--bg-panel); border: 1px solid var(--line-mid); box-shadow: 0 10px 28px rgb(0 0 0 / 50%);
+  }
+  .ghosttext { position: absolute; z-index: 3; pointer-events: none; white-space: pre; overflow: hidden; opacity: 0.45; }
+  .sugs {
+    position: absolute; z-index: 4; min-width: 260px; max-width: min(640px, calc(100% - 40px)); padding: 5px;
+    border-radius: var(--r-box); background: var(--bg-panel); border: 1px solid var(--line-mid); box-shadow: 0 8px 22px rgb(0 0 0 / 45%);
+  }
+  .sug { display: block; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 13px; text-align: left; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .sug b { color: var(--text); font-weight: 600; }
+  .sug:hover, .sug.on { background: var(--bg-ghost-hover); color: var(--text); }
+  .sughint { padding: 6px 10px 3px; font-size: 12px; color: var(--text-4); }
   .fa { width: 36px; height: 34px; padding: 0; font-weight: 600; }
   .size { min-width: 22px; text-align: center; }
 </style>

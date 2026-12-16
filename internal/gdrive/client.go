@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"termipug/internal/i18n"
 )
 
 const tokenFile = "google.token"
@@ -101,7 +103,7 @@ func newClient(dir string, protect, unprotect func([]byte) ([]byte, error), cfg 
 		return c, nil
 	}
 	if err != nil {
-		return nil, errors.New("Không đọc được phiên đăng nhập Google đã lưu trên máy.")
+		return nil, errors.New(i18n.T("Không đọc được phiên đăng nhập Google đã lưu trên máy."))
 	}
 	// A token that cannot be decrypted (another Windows user, a copied
 	// folder) is the same as no token: the user just logs in again.
@@ -135,7 +137,7 @@ func (c *Client) Email() string {
 
 // storeLocked writes t to disk and only then makes it current.
 func (c *Client) storeLocked(t savedToken, access string, expiry time.Time) error {
-	fail := errors.New("Không lưu được phiên đăng nhập Google trên máy. Hãy kiểm tra ổ đĩa còn trống và thử lại.")
+	fail := errors.New(i18n.T("Không lưu được phiên đăng nhập Google trên máy. Hãy kiểm tra ổ đĩa còn trống và thử lại."))
 	plain, err := json.Marshal(t)
 	if err != nil {
 		return fail

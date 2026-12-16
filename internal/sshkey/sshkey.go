@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"termipug/internal/i18n"
 	"termipug/internal/model"
 )
 
@@ -37,7 +38,7 @@ type Info struct {
 var sshDir = func() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", errors.New("Không tìm thấy thư mục người dùng của máy này.")
+		return "", errors.New(i18n.T("Không tìm thấy thư mục người dùng của máy này."))
 	}
 	return filepath.Join(home, ".ssh"), nil
 }
@@ -67,7 +68,7 @@ func LoadMachinePrivate() ([]byte, error) {
 		return raw, nil
 	}
 	if err == nil && !i.Exists {
-		err = errors.New("Máy này chưa có SSH key. Hãy tạo key trước.")
+		err = errors.New(i18n.T("Máy này chưa có SSH key. Hãy tạo key trước."))
 	}
 	return nil, err
 }
@@ -106,7 +107,7 @@ func read(path string) (i Info, raw []byte, err error) {
 	}
 	i = Info{Exists: true, Path: path}
 	if err != nil {
-		return i, nil, &failure{"Không đọc được file " + path + ". Kiểm tra quyền của file.", err}
+		return i, nil, &failure{i18n.T("Không đọc được file %s. Kiểm tra quyền của file.", path), err}
 	}
 	defer f.Close()
 	st, err := f.Stat()
@@ -114,14 +115,14 @@ func read(path string) (i Info, raw []byte, err error) {
 		raw, err = io.ReadAll(io.LimitReader(f, maxKeyFile))
 	}
 	if err != nil {
-		return i, nil, &failure{"Không đọc được file " + path + ".", err}
+		return i, nil, &failure{i18n.T("Không đọc được file %s.", path), err}
 	}
 	i.CreatedAt = st.ModTime().UnixMilli()
 
 	pub, err := publicOf(raw)
 	i.Encrypted = isMissingPassphrase(err)
 	if err != nil && !i.Encrypted {
-		return i, nil, &failure{"File " + path + " không phải private key hợp lệ.", err}
+		return i, nil, &failure{i18n.T("File %s không phải private key hợp lệ.", path), err}
 	}
 	if line, err := os.ReadFile(path + ".pub"); err == nil {
 		// The .pub file adds the comment, but may belong to another key.
@@ -130,7 +131,7 @@ func read(path string) (i Info, raw []byte, err error) {
 		}
 	}
 	if pub == nil {
-		return i, raw, errors.New("Key " + path + " có passphrase và thiếu file .pub nên không đọc được public key. Hãy chạy: ssh-keygen -y -f \"" + path + "\"")
+		return i, raw, errors.New(i18n.T("Key %[1]s có passphrase và thiếu file .pub nên không đọc được public key. Hãy chạy: ssh-keygen -y -f \"%[1]s\"", path))
 	}
 	i.Type = pub.Type()
 	i.Public = authorizedLine(pub, i.Comment)
@@ -189,7 +190,7 @@ func CreateMachine(comment, passphrase string) (Info, error) {
 	path := filepath.Join(dir, "id_ed25519")
 	for _, p := range []string{path, path + ".pub"} {
 		if _, err := os.Lstat(p); err == nil {
-			return Info{}, &failure{"Đã có file " + p + ". Termipug không ghi đè key có sẵn.", fs.ErrExist}
+			return Info{}, &failure{i18n.T("Đã có file %s. Termipug không ghi đè key có sẵn.", p), fs.ErrExist}
 		}
 	}
 
@@ -205,16 +206,16 @@ func CreateMachine(comment, passphrase string) (Info, error) {
 		block, err = ssh.MarshalPrivateKeyWithPassphrase(priv, comment, []byte(passphrase))
 	}
 	if err != nil {
-		return Info{}, &failure{"Không tạo được SSH key.", err}
+		return Info{}, &failure{i18n.T("Không tạo được SSH key."), err}
 	}
 	sshPub, err := ssh.NewPublicKey(pub)
 	if err != nil {
-		return Info{}, &failure{"Không tạo được SSH key.", err}
+		return Info{}, &failure{i18n.T("Không tạo được SSH key."), err}
 	}
 
 	madeDir, err := makePrivateDir(dir)
 	if err != nil {
-		return Info{}, &failure{"Không tạo được thư mục " + dir + ".", err}
+		return Info{}, &failure{i18n.T("Không tạo được thư mục %s.", dir), err}
 	}
 	if err := writePair(path, pem.EncodeToMemory(block), []byte(authorizedLine(sshPub, comment)+"\n")); err != nil {
 		if madeDir {
@@ -232,9 +233,9 @@ func writePair(path string, private, public []byte) (err error) {
 		f, err := create(name)
 		if err != nil {
 			if errors.Is(err, fs.ErrExist) {
-				return &failure{"Đã có file " + name + ". Termipug không ghi đè key có sẵn.", err}
+				return &failure{i18n.T("Đã có file %s. Termipug không ghi đè key có sẵn.", name), err}
 			}
-			return &failure{"Không tạo được file " + name + ". Kiểm tra quyền của thư mục.", err}
+			return &failure{i18n.T("Không tạo được file %s. Kiểm tra quyền của thư mục.", name), err}
 		}
 		_, err = f.Write(data)
 		if err == nil {
@@ -245,7 +246,7 @@ func writePair(path string, private, public []byte) (err error) {
 		}
 		if err != nil {
 			os.Remove(name)
-			return &failure{"Không ghi được file " + name + ". Kiểm tra dung lượng ổ đĩa.", err}
+			return &failure{i18n.T("Không ghi được file %s. Kiểm tra dung lượng ổ đĩa.", name), err}
 		}
 		return nil
 	}
@@ -267,27 +268,27 @@ func writePair(path string, private, public []byte) (err error) {
 func Inspect(privatePEM []byte, passphrase string) (model.Key, error) {
 	text := strings.ReplaceAll(strings.TrimSpace(string(privatePEM)), "\r\n", "\n") + "\n"
 	if strings.HasPrefix(text, "PuTTY-User-Key-File") {
-		return model.Key{}, errors.New("Đây là key của PuTTY (.ppk). Hãy mở bằng PuTTYgen, chọn Conversions > Export OpenSSH key rồi nhập file mới.")
+		return model.Key{}, errors.New(i18n.T("Đây là key của PuTTY (.ppk). Hãy mở bằng PuTTYgen, chọn Conversions > Export OpenSSH key rồi nhập file mới."))
 	}
 	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(text)); err == nil {
-		return model.Key{}, errors.New("Đây là public key. Hãy chọn file private key (không có đuôi .pub).")
+		return model.Key{}, errors.New(i18n.T("Đây là public key. Hãy chọn file private key (không có đuôi .pub)."))
 	}
 	block, _ := pem.Decode([]byte(text))
 	if block == nil {
-		return model.Key{}, errors.New("File này không phải private key. Key phải ở định dạng OpenSSH hoặc PEM.")
+		return model.Key{}, errors.New(i18n.T("File này không phải private key. Key phải ở định dạng OpenSSH hoặc PEM."))
 	}
 	if block.Type == "ENCRYPTED PRIVATE KEY" {
-		return model.Key{}, errors.New("Chưa hỗ trợ key PKCS#8 có passphrase. Hãy chuyển sang định dạng OpenSSH bằng lệnh: ssh-keygen -p -f <file>")
+		return model.Key{}, errors.New(i18n.T("Chưa hỗ trợ key PKCS#8 có passphrase. Hãy chuyển sang định dạng OpenSSH bằng lệnh: ssh-keygen -p -f <file>"))
 	}
 
 	raw, err := ssh.ParseRawPrivateKey([]byte(text))
 	if isMissingPassphrase(err) {
 		if passphrase == "" {
-			return model.Key{}, &failure{"Key này có passphrase. Hãy nhập passphrase để mở key.", err}
+			return model.Key{}, &failure{i18n.T("Key này có passphrase. Hãy nhập passphrase để mở key."), err}
 		}
 		raw, err = ssh.ParseRawPrivateKeyWithPassphrase([]byte(text), []byte(passphrase))
 		if errors.Is(err, x509.IncorrectPasswordError) {
-			return model.Key{}, &failure{"Passphrase không đúng. Hãy nhập lại.", err}
+			return model.Key{}, &failure{i18n.T("Passphrase không đúng. Hãy nhập lại."), err}
 		}
 	} else {
 		passphrase = ""
@@ -297,7 +298,7 @@ func Inspect(privatePEM []byte, passphrase string) (model.Key, error) {
 		signer, err = ssh.NewSignerFromKey(raw)
 	}
 	if err != nil {
-		return model.Key{}, &failure{"Không đọc được private key. File bị hỏng hoặc loại key không được hỗ trợ (chỉ RSA, ECDSA, Ed25519).", err}
+		return model.Key{}, &failure{i18n.T("Không đọc được private key. File bị hỏng hoặc loại key không được hỗ trợ (chỉ RSA, ECDSA, Ed25519)."), err}
 	}
 
 	if block.Type != "OPENSSH PRIVATE KEY" {
@@ -307,7 +308,7 @@ func Inspect(privatePEM []byte, passphrase string) (model.Key, error) {
 			block, err = ssh.MarshalPrivateKeyWithPassphrase(raw, "", []byte(passphrase))
 		}
 		if err != nil {
-			return model.Key{}, &failure{"Không chuyển được key sang định dạng OpenSSH.", err}
+			return model.Key{}, &failure{i18n.T("Không chuyển được key sang định dạng OpenSSH."), err}
 		}
 	}
 	pub := signer.PublicKey()

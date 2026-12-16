@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"termipug/internal/i18n"
 	"termipug/internal/logs"
 	"termipug/internal/model"
 )
@@ -26,7 +27,7 @@ func (a *App) openLog() (*logs.Log, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.log == nil {
-		return nil, errors.New("Không mở được thư mục log trên máy này.")
+		return nil, errors.New(i18n.T("Không mở được thư mục log trên máy này."))
 	}
 	return a.log, nil
 }
@@ -58,7 +59,7 @@ func (a *App) ExportLog(id string) error {
 	if err != nil {
 		return err
 	}
-	path, err := a.ask.save("Lưu nội dung phiên", "termipug-log-"+time.Now().Format("20060102-150405")+".txt")
+	path, err := a.ask.save(i18n.T("Lưu nội dung phiên"), "termipug-log-"+time.Now().Format("20060102-150405")+".txt")
 	if err != nil || path == "" {
 		return err
 	}
@@ -68,6 +69,9 @@ func (a *App) ExportLog(id string) error {
 type Settings struct {
 	FontFamily   string `json:"fontFamily"`
 	FontSize     int    `json:"fontSize"`
+	TermTheme    string `json:"termTheme"`
+	NoSuggest    bool   `json:"noSuggest"`
+	NoHighlight  bool   `json:"noHighlight"`
 	CopyOnSelect bool   `json:"copyOnSelect"`
 	LogOutput    bool   `json:"logOutput"`
 	LogKeepDays  int    `json:"logKeepDays"`
@@ -77,7 +81,7 @@ type Settings struct {
 
 func (a *App) GetSettings() Settings {
 	s := a.settings()
-	return Settings{FontFamily: s.FontFamily, FontSize: s.FontSize, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput,
+	return Settings{FontFamily: s.FontFamily, FontSize: s.FontSize, TermTheme: s.TermTheme, NoSuggest: s.NoSuggest, NoHighlight: s.NoHighlight, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput,
 		LogKeepDays: s.LogKeepDays, Remember: a.remembered(), DataPath: a.dataDir + `\vault.tpv`}
 }
 
@@ -87,7 +91,7 @@ func (a *App) SaveSettings(s Settings) error {
 	}
 	err := a.store.Update(func(d *model.Data) error {
 		d.Settings = model.Settings{GroupOrder: d.Settings.GroupOrder, UpdatedAt: time.Now().UnixMilli(), FontFamily: s.FontFamily,
-			FontSize: min(max(s.FontSize, 9), 28), CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput, LogKeepDays: s.LogKeepDays}
+			FontSize: min(max(s.FontSize, 9), 28), TermTheme: s.TermTheme, NoSuggest: s.NoSuggest, NoHighlight: s.NoHighlight, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput, LogKeepDays: s.LogKeepDays}
 		return nil
 	})
 	if l, lerr := a.openLog(); err == nil && lerr == nil {
@@ -102,7 +106,7 @@ func (a *App) ExportBackup() error {
 	if err != nil {
 		return err
 	}
-	path, err := a.ask.save("Xuất bản sao lưu", "termipug-"+time.Now().Format("20060102")+".tpv")
+	path, err := a.ask.save(i18n.T("Xuất bản sao lưu"), "termipug-"+time.Now().Format("20060102")+".tpv")
 	if err != nil || path == "" {
 		return err
 	}

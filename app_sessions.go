@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
+	"termipug/internal/i18n"
 	"termipug/internal/logs"
 	"termipug/internal/model"
 	"termipug/internal/sshkey"
@@ -15,7 +15,7 @@ import (
 	"termipug/internal/vault"
 )
 
-var errNoSession = errors.New("Phiên này đã đóng.")
+var errNoSession = i18n.Error("Phiên này đã đóng.")
 
 // liveSession is one terminal tab. It survives reconnects; each connection
 // attempt gets its own handler, so late callbacks of an old one are ignored.
@@ -28,7 +28,8 @@ type liveSession struct {
 	res    resolved
 	cur    *attempt
 	closed bool
-	saving bool // SaveQuickHost is running
+	saving bool    // SaveQuickHost is running
+	upload *upload // nil when nothing is being uploaded
 }
 
 type pwAnswer struct {
@@ -50,6 +51,7 @@ type attempt struct {
 
 	// guarded by ls.mu
 	cols, rows int // until Dial; after that the Session knows the size
+	auto       bool
 	started    int64
 	savePw     string // typed password to store once it has worked
 	hasSave    bool
@@ -71,6 +73,7 @@ type sessionState struct {
 	HostKey   *hostKeyView `json:"hostKey,omitempty"`
 	StartedAt int64        `json:"startedAt,omitempty"`
 	CanSave   bool         `json:"canSave"`
+	Retry     bool         `json:"retry,omitempty"` // lost to the network: trying again may help
 }
 
 type sessionData struct {
@@ -101,7 +104,7 @@ func (a *App) OpenQuick(target string, cols, rows int) (string, error) {
 		return "", err
 	}
 	if user == "" {
-		return "", errors.New("Hãy gõ cả user, ví dụ root@" + addr + ".")
+		return "", errors.New(i18n.T("Hãy gõ cả user, ví dụ root@%s.", addr))
 	}
 	h := model.Host{Name: addr, Addr: addr, Port: port, User: user, Auth: model.AuthPassword}
 	var savedID string
@@ -131,7 +134,7 @@ func (a *App) open(r resolved, quick bool, cols, rows int) (string, error) {
 	}
 	a.sessions[ls.id] = ls
 	a.mu.Unlock()
-	return ls.id, ls.connect(cols, rows)
+	return ls.id, ls.connect(cols, rows, false)
 }
 
 func (a *App) session(sid string) (*liveSession, *attempt, error) {
@@ -146,7 +149,12 @@ func (a *App) session(sid string) (*liveSession, *attempt, error) {
 	return ls, ls.cur, nil
 }
 
-func (a *App) Reconnect(sid string, cols, rows int) error {
+func (a *App) Reconnect(sid string, cols, rows int) error { return a.reconnect(sid, cols, rows, false) }
+
+// AutoReconnect is Reconnect without the user: after the network came back, say.
+func (a *App) AutoReconnect(sid string) error { return a.reconnect(sid, 0, 0, true) }
+
+func (a *App) reconnect(sid string, cols, rows int, auto bool) error {
 	ls, _, err := a.session(sid)
 	if err != nil {
 		return err
@@ -163,7 +171,7 @@ func (a *App) Reconnect(sid string, cols, rows int) error {
 		ls.res = r
 		ls.mu.Unlock()
 	}
-	return ls.connect(cols, rows)
+	return ls.connect(cols, rows, auto)
 }
 
 func (a *App) SessionInput(sid, b64 string) error {
@@ -252,7 +260,7 @@ func (a *App) SaveQuickHost(sid, name string) (HostView, error) {
 	}
 	ls.mu.Unlock()
 	if !quick {
-		return HostView{}, errors.New("Host này đã được lưu.")
+		return HostView{}, errors.New(i18n.T("Host này đã được lưu."))
 	}
 	defer func() {
 		ls.mu.Lock()
@@ -298,9 +306,11 @@ func (ls *liveSession) state(at *attempt, s sessionState) {
 	}
 }
 
-func (ls *liveSession) connect(cols, rows int) error {
+// connect starts a new attempt. auto marks one the app makes by itself after a
+// lost connection: it is only logged once it succeeds.
+func (ls *liveSession) connect(cols, rows int, auto bool) error {
 	ctx, cancel := context.WithCancel(ls.app.ctx)
-	at := &attempt{ls: ls, ctx: ctx, cancel: cancel, hostKey: make(chan bool, 1), pw: make(chan pwAnswer, 1), cols: cols, rows: rows}
+	at := &attempt{ls: ls, ctx: ctx, cancel: cancel, hostKey: make(chan bool, 1), pw: make(chan pwAnswer, 1), cols: cols, rows: rows, auto: auto}
 	ls.mu.Lock()
 	if ls.closed {
 		ls.mu.Unlock()
@@ -318,6 +328,19 @@ func (ls *liveSession) connect(cols, rows int) error {
 	}
 	go at.run()
 	return nil
+}
+
+func (at *attempt) beginLog(r resolved) {
+	a := at.ls.app
+	a.mu.Lock()
+	l := a.log
+	a.mu.Unlock()
+	if l == nil {
+		return
+	}
+	if rec, err := l.Begin(r.host.Name, r.host.ID, r.host.User+"@"+hostPort(r.host), a.settings().LogOutput); err == nil {
+		at.rec = rec
+	}
 }
 
 func (ls *liveSession) close() {
@@ -354,21 +377,15 @@ func (at *attempt) run() {
 	if quick { // not looked up by resolveHost
 		_ = a.store.View(func(d *model.Data) error { r.known = trustedKeys(d, hostPort(r.host)); return nil })
 	}
-	a.mu.Lock()
-	l := a.log
-	a.mu.Unlock()
-	if l != nil {
-		rec, err := l.Begin(r.host.Name, r.host.ID, r.host.User+"@"+hostPort(r.host), a.settings().LogOutput)
-		if err == nil {
-			at.rec = rec
-		}
+	if !at.auto {
+		at.beginLog(r)
 	}
 	ls.state(at, sessionState{State: "connecting"})
 
 	pass := a.cachedPassphrase()
 	if r.host.Auth == model.AuthMachine && pass == "" {
 		if info, err := sshkey.Machine(); err == nil && info.Exists && info.Encrypted {
-			ans, ok := at.askPassword(at.ctx, "Key của máy này có mật khẩu. Hãy nhập để dùng key.", false)
+			ans, ok := at.askPassword(at.ctx, i18n.T("Key của máy này có mật khẩu. Hãy nhập để dùng key."), false)
 			if !ok {
 				at.Closed(nil)
 				return
@@ -469,7 +486,7 @@ func (at *attempt) askPassword(ctx context.Context, reason string, canSave bool)
 func (at *attempt) Password(ctx context.Context, reason string) (string, bool) {
 	ls := at.ls
 	// Extra questions from the server, such as a 2FA code, are not the password.
-	isPassword := !strings.HasPrefix(reason, "Máy chủ hỏi:")
+	isPassword := !sshx.IsQuestion(ctx)
 	ls.mu.Lock()
 	canSave := isPassword && !ls.quick && !ls.res.readOnly
 	ls.mu.Unlock()
@@ -499,6 +516,9 @@ func (at *attempt) Opened() {
 	ls.mu.Unlock()
 	if !live {
 		return
+	}
+	if at.auto {
+		at.beginLog(r)
 	}
 	ls.state(at, sessionState{State: "open", StartedAt: started})
 	a.mu.Lock()
@@ -592,22 +612,23 @@ func (at *attempt) Closed(err error) {
 	ls.mu.Lock()
 	started := at.started
 	if at.trustErr != nil && err != nil {
-		err = errors.New("Không lưu được fingerprint nên chưa kết nối. " + at.trustErr.Error())
+		err = errors.New(i18n.T("Không lưu được fingerprint nên chưa kết nối. %v", at.trustErr))
 	}
 	ls.mu.Unlock()
 	if started == 0 && at.cached != "" && errors.Is(err, sshx.ErrAuth) {
 		a.recheckPassphrase(at.cached)
 	}
 	st := sessionState{State: "closed", StartedAt: started}
-	result, ok := "Xong", true
+	result, ok := i18n.T("Xong"), true
 	switch {
 	case errors.Is(err, sshx.ErrHostKeyRejected):
-		result, ok = "Không tin fingerprint của VPS", false
+		result, ok = i18n.T("Không tin fingerprint của VPS"), false
 	case err != nil && at.ctx.Err() == nil:
 		st.State, st.Message = "lost", err.Error()
+		st.Retry = errors.Is(err, sshx.ErrTimeout) || errors.Is(err, sshx.ErrRefused) || errors.Is(err, sshx.ErrUnreachable)
 		result, ok = err.Error(), false
 	case started == 0:
-		result, ok = "Đã hủy", false
+		result, ok = i18n.T("Đã hủy"), false
 	}
 	if at.rec != nil {
 		_ = at.rec.End(ok, result)

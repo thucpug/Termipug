@@ -5,7 +5,9 @@
   import PasswordInput from '../components/PasswordInput.svelte';
   import { api, errText } from '../lib/api';
   import { DISTRO_CHOICES } from '../lib/distro';
+  import { t } from '../lib/i18n.svelte';
   import { app, closePanel, go, loadList, openHost, toast } from '../lib/state.svelte';
+  import { addMonths, addYears, isDate } from '../lib/expiry';
   import { keyTypeName } from '../lib/text';
   import type { AuthKind, HostInput, KeyView } from '../lib/types';
 
@@ -27,6 +29,7 @@
   let pwTouched = $state(false);
   let note = $state(orig?.note ?? '');
   let legacy = $state(orig?.legacyAlgos ?? false);
+  let expiresAt = $state(orig?.expiresAt ?? ''); // "" while the date input is empty or half typed
 
   let keys = $state<KeyView[]>([]);
   let importing = $state(false);
@@ -40,11 +43,11 @@
   const groups = $derived(app.groups.filter((g) => !g.readOnly));
   const mk = $derived(app.machineKey);
 
-  const AUTH: { k: AuthKind; t: string }[] = [
-    { k: 'password', t: 'Mật khẩu' },
-    { k: 'machine', t: 'Key máy này' },
-    { k: 'vault', t: 'Key trong vault' },
-  ];
+  const AUTH: { k: AuthKind; label: string }[] = $derived([
+    { k: 'password', label: t('Mật khẩu') },
+    { k: 'machine', label: t('Key máy này') },
+    { k: 'vault', label: t('Key trong vault') },
+  ]);
 
   $effect(() => {
     api.Keys().then((k) => {
@@ -66,12 +69,12 @@
 
   function validate(): boolean {
     const f: Record<string, string> = {};
-    if (!addr.trim()) f.addr = 'Nhập IP hoặc tên miền.';
-    else if (/\s/.test(addr.trim())) f.addr = 'IP hoặc tên miền không được có khoảng trắng.';
+    if (!addr.trim()) f.addr = t('Nhập IP hoặc tên miền.');
+    else if (/\s/.test(addr.trim())) f.addr = t('IP hoặc tên miền không được có khoảng trắng.');
     const p = Number(port);
-    if (!Number.isInteger(p) || p < 1 || p > 65535) f.port = 'Port từ 1 đến 65535.';
-    if (!user.trim()) f.user = 'Nhập user.';
-    if (auth === 'vault' && !keyId) f.key = 'Chọn một key.';
+    if (!Number.isInteger(p) || p < 1 || p > 65535) f.port = t('Port từ 1 đến 65535.');
+    if (!user.trim()) f.user = t('Nhập user.');
+    if (auth === 'vault' && !keyId) f.key = t('Chọn một key.');
     fieldErr = f;
     return Object.keys(f).length === 0;
   }
@@ -93,6 +96,7 @@
       osManual: manual,
       note: note.trim(),
       legacyAlgos: legacy,
+      expiresAt,
     };
   }
 
@@ -105,7 +109,7 @@
       await loadList();
       closePanel();
       if (connect) await openHost(v);
-      else toast(editing ? `Đã lưu ${v.name}.` : `Đã thêm ${v.name}.`);
+      else toast(() => (editing ? t('Đã lưu {0}.', v.name) : t('Đã thêm {0}.', v.name)));
     } catch (e) {
       error = errText(e);
     } finally {
@@ -120,7 +124,7 @@
     error = '';
     try {
       await api.InstallKey(orig.id, auth === 'vault' ? keyId : 'machine');
-      installMsg = 'Đã cài key lên VPS.';
+      installMsg = t('Đã cài key lên VPS.');
     } catch (e) {
       error = errText(e);
     } finally {
@@ -139,8 +143,8 @@
 
 <section class="panel" aria-labelledby="hf-title">
   <div class="panel-head">
-    <h1 id="hf-title">{editing ? 'Sửa host' : 'Thêm host'}</h1>
-    <button class="ghost icon-btn" type="button" aria-label="Đóng" onclick={closePanel}><Icon name="close" size={17} /></button>
+    <h1 id="hf-title">{editing ? t('Sửa host') : t('Thêm host')}</h1>
+    <button class="ghost icon-btn" type="button" aria-label={t('Đóng')} onclick={closePanel}><Icon name="close" size={17} /></button>
   </div>
 
   <form
@@ -153,13 +157,13 @@
   >
     <div class="row">
       <div class="field" style:flex="3 1 0">
-        <label for="hn">Tên</label>
-        <input id="hn" class="input" bind:value={name} autocomplete="off" placeholder={addr || 'Ví dụ: Game 01'} />
+        <label for="hn">{t('Tên')}</label>
+        <input id="hn" class="input" bind:value={name} autocomplete="off" placeholder={addr || t('Ví dụ: Game 01')} />
       </div>
       <div class="field" style:flex="2 1 0">
-        <label for="ho">Logo</label>
+        <label for="ho">{t('Logo')}</label>
         <select id="ho" class="input" bind:value={osChoice}>
-          <option value="">Tự nhận diện</option>
+          <option value="">{t('Tự nhận diện')}</option>
           {#each DISTRO_CHOICES as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
@@ -167,7 +171,7 @@
 
     <div class="row">
       <div class="field" style:flex="3 1 0">
-        <label for="hi">IP hoặc tên miền</label>
+        <label for="hi">{t('IP hoặc tên miền')}</label>
         <input id="hi" class="input mono" bind:value={addr} autocomplete="off" spellcheck="false" aria-invalid={!!fieldErr.addr} aria-describedby="hi-err" />
         {#if fieldErr.addr}<span class="err" id="hi-err">{fieldErr.addr}</span>{/if}
       </div>
@@ -185,30 +189,30 @@
         {#if fieldErr.user}<span class="err" id="hu-err">{fieldErr.user}</span>{/if}
       </div>
       <div class="field">
-        <label for="hg">Nhóm</label>
+        <label for="hg">{t('Nhóm')}</label>
         <select id="hg" class="input" bind:value={groupId}>
           {#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
-          <option value="">Không có nhóm</option>
+          <option value="">{t('Không có nhóm')}</option>
         </select>
       </div>
     </div>
 
     <div class="field">
-      <span class="label" id="auth-label">Đăng nhập bằng</span>
+      <span class="label" id="auth-label">{t('Đăng nhập bằng')}</span>
       <div class="seg" role="group" aria-labelledby="auth-label">
         {#each AUTH as a (a.k)}
-          <button type="button" aria-pressed={auth === a.k} onclick={() => (auth = a.k)}>{a.t}</button>
+          <button type="button" aria-pressed={auth === a.k} onclick={() => (auth = a.k)}>{a.label}</button>
         {/each}
       </div>
     </div>
 
     {#if auth === 'password'}
       <div class="field">
-        <label for="hw">Mật khẩu</label>
+        <label for="hw">{t('Mật khẩu')}</label>
         <PasswordInput
           id="hw"
           bind:value={password}
-          placeholder={orig?.hasPassword && !pwTouched ? 'Đã lưu. Bấm con mắt để xem' : 'Để trống thì hỏi khi kết nối'}
+          placeholder={orig?.hasPassword && !pwTouched ? t('Đã lưu. Bấm con mắt để xem') : t('Để trống thì hỏi khi kết nối')}
           onreveal={reveal}
           oninput={() => (pwTouched = true)}
         />
@@ -216,22 +220,22 @@
     {:else if auth === 'machine'}
       <div class="mach">
         {#if mk && !mk.exists}
-          <div class="note-info"><span>Máy này chưa có SSH key. <button class="linkbtn" type="button" onclick={() => go('keys')}>Tạo key</button></span></div>
+          <div class="note-info"><span>{t('Máy này chưa có SSH key.')} <button class="linkbtn" type="button" onclick={() => go('keys')}>{t('Tạo key')}</button></span></div>
         {:else}
-          <div class="note-info"><span>Dùng key {mk ? keyTypeName(mk.type) : ''} của máy này. VPS phải có public key thì mới vào được.</span></div>
-          <button class="btn" type="button" onclick={install} disabled={!editing || installing} title={editing ? undefined : 'Lưu host trước rồi cài key'}>
-            {#if installing}<span class="spin"></span>{/if}Cài key lên VPS
+          <div class="note-info"><span>{t('Dùng key {0} của máy này. VPS phải có public key thì mới vào được.', mk ? keyTypeName(mk.type) : '')}</span></div>
+          <button class="btn" type="button" onclick={install} disabled={!editing || installing} title={editing ? undefined : t('Lưu host trước rồi cài key')}>
+            {#if installing}<span class="spin"></span>{/if}{t('Cài key lên VPS')}
           </button>
-          {#if !editing}<span class="hint">Lưu host trước rồi cài key.</span>{/if}
+          {#if !editing}<span class="hint">{t('Lưu host trước rồi cài key.')}</span>{/if}
         {/if}
       </div>
     {:else}
       <div class="field">
-        <label for="hk">Key trong vault</label>
+        <label for="hk">{t('Key trong vault')}</label>
         <select id="hk" class="input" value={keyId} onchange={onKeySelect} aria-invalid={!!fieldErr.key} aria-describedby="hk-err">
-          {#if !keys.length}<option value="">Chưa có key nào</option>{/if}
+          {#if !keys.length}<option value="">{t('Chưa có key nào')}</option>{/if}
           {#each keys as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
-          <option value="__import">Thêm key từ file…</option>
+          <option value="__import">{t('Thêm key từ file…')}</option>
         </select>
         {#if fieldErr.key}<span class="err" id="hk-err">{fieldErr.key}</span>{/if}
       </div>
@@ -247,14 +251,28 @@
       {/if}
     {/if}
 
-    <div class="field">
-      <label for="ht">Ghi chú</label>
-      <textarea id="ht" class="input" rows="2" bind:value={note} placeholder="Ví dụ: hết hạn 20/03/2027"></textarea>
+    <div class="row">
+      <div class="field exp">
+        <label for="he">{t('Ngày hết hạn')}</label>
+        <input id="he" class="input" type="date" bind:value={expiresAt} min="2000-01-01" max="2999-12-31" />
+        {#if isDate(expiresAt)}
+          <div class="plus">
+            <button class="btn" type="button" title={t('Gia hạn thêm 1 tháng')} onclick={() => (expiresAt = addMonths(expiresAt, 1))}>{t('+1 tháng')}</button>
+            <button class="btn" type="button" title={t('Gia hạn thêm 1 năm')} onclick={() => (expiresAt = addYears(expiresAt, 1))}>{t('+1 năm')}</button>
+          </div>
+        {:else}
+          <span class="hint">{t('Để trống nếu không cần nhắc gia hạn.')}</span>
+        {/if}
+      </div>
+      <div class="field">
+        <label for="ht">{t('Ghi chú')}</label>
+        <textarea id="ht" class="input" rows="3" bind:value={note} placeholder={t('Ví dụ: nhà cung cấp, gói cước')}></textarea>
+      </div>
     </div>
 
     <label class="check" for="old">
       <input id="old" type="checkbox" bind:checked={legacy} />
-      <span>Cho phép thuật toán SSH cũ<span class="hint">Chỉ bật khi VPS đời cũ báo lỗi kết nối.</span></span>
+      <span>{t('Cho phép thuật toán SSH cũ')}<span class="hint">{t('Chỉ bật khi VPS đời cũ báo lỗi kết nối.')}</span></span>
     </label>
 
     {#if installMsg}<p class="ok" role="status">{installMsg}</p>{/if}
@@ -262,11 +280,11 @@
 
     <div class="actions">
       <div class="btns">
-        <button class="btn primary" type="submit" disabled={busy}>Lưu</button>
-        <button class="btn" type="button" onclick={() => save(true)} disabled={busy}>Lưu và kết nối</button>
+        <button class="btn primary" type="submit" disabled={busy}>{t('Lưu')}</button>
+        <button class="btn" type="button" onclick={() => save(true)} disabled={busy}>{t('Lưu và kết nối')}</button>
       </div>
       {#if editing}
-        <button class="btn danger" type="button" onclick={() => (confirmDelete = true)} disabled={busy}>Xóa</button>
+        <button class="btn danger" type="button" onclick={() => (confirmDelete = true)} disabled={busy}>{t('Xóa')}</button>
       {/if}
     </div>
   </form>
@@ -274,9 +292,9 @@
 
 {#if confirmDelete && orig}
   <Confirm
-    title="Xóa {orig.name}?"
-    text="Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được."
-    action="Xóa host"
+    title={t('Xóa {0}?', orig.name)}
+    text={t('Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được.')}
+    action={t('Xóa host')}
     run={async () => {
       await api.DeleteHost(orig.id);
       closePanel();
@@ -289,13 +307,19 @@
 <style>
   .form { display: flex; flex-direction: column; gap: 15px; }
   .seg { display: flex; gap: 4px; padding: 4px; border-radius: var(--r-box); background: var(--bg); }
-  .seg button { flex: 1; height: 34px; padding: 0 6px; border: 0; border-radius: var(--r-ghost); background: transparent; color: var(--text); font-size: 13px; font-weight: 600; }
+  /* Equal thirds, but a longer label (English) takes the room it needs. */
+  .seg button { flex: 1 1 0; min-width: max-content; white-space: nowrap; height: 34px; padding: 0 6px; border: 0; border-radius: var(--r-ghost); background: transparent; color: var(--text); font-size: 13px; font-weight: 600; }
   .seg button:hover { background: var(--bg-hover); }
   .seg button[aria-pressed='true'] { background: var(--bg-seg-on); }
   .mach { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .mach .note-info .linkbtn { color: var(--accent); }
   .hint { font-size: 13px; color: var(--text-4); }
   .ok { color: var(--info-text); font-size: 13px; }
+  /* Renewal date beside the note, the usual edit (+1) right under it. */
+  .row > .exp { flex: 0 0 158px; }
+  .exp .hint { font-size: 12px; line-height: 1.35; }
+  .plus { display: flex; gap: 6px; }
+  .plus .btn { flex: 1; height: 30px; padding: 0 6px; font-size: 12.5px; }
   .actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
   .btns { display: flex; flex-wrap: wrap; gap: 10px; }
 </style>

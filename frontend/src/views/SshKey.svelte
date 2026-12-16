@@ -6,11 +6,16 @@
   import InstallKey from '../components/InstallKey.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import { api, copyText, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { app, loadMachineKey, toast } from '../lib/state.svelte';
   import { fmtDate, keyTypeName, shortFp } from '../lib/text';
   import type { KeyView } from '../lib/types';
 
   const mk = $derived(app.machineKey);
+  // Around the .ssh folder name in monospace.
+  const sshHint = $derived(
+    t('Tạo một key để vào VPS không cần mật khẩu. Key được lưu trong thư mục {0} của bạn và dùng được với các phần mềm khác.', '\u0001').split('\u0001'),
+  );
   let keys = $state<KeyView[]>([]);
   let keysErr = $state('');
 
@@ -47,7 +52,7 @@
     try {
       app.machineKey = await api.CreateMachineKey(comment.trim(), pass);
       pass = '';
-      toast('Đã tạo key cho máy này.');
+      toast(() => t('Đã tạo key cho máy này.'));
     } catch (e) {
       createErr = errText(e);
     } finally {
@@ -57,7 +62,7 @@
 
   async function copy(label: string, v: string) {
     await copyText(v);
-    toast(`Đã copy ${label}.`);
+    toast(() => t('Đã copy {0}.', label));
   }
 
   async function toVault() {
@@ -72,7 +77,7 @@
       vaultPass = '';
       vaultAsk = false;
       await loadKeys();
-      toast(`Đã lưu vào vault: ${k.name}.`);
+      toast(() => t('Đã lưu vào vault: {0}.', k.name));
     } catch (e) {
       vaultErr = errText(e);
       if (!mk?.encrypted) toast(vaultErr);
@@ -83,34 +88,34 @@
 </script>
 
 <main class="page">
-  <h1>SSH Key</h1>
+  <h1>{t('SSH Key')}</h1>
 
   {#if mk?.exists}
     <section class="box">
       <div class="khead">
         <span class="ktile"><Icon name="key" size={22} stroke="#E8B97A" /></span>
         <div>
-          <h2>Key của máy này</h2>
-          <span class="muted">{keyTypeName(mk.type)}{mk.createdAt ? `, tạo ${fmtDate(mk.createdAt)}` : ''}{mk.encrypted ? ', có mật khẩu' : ''}</span>
+          <h2>{t('Key của máy này')}</h2>
+          <span class="muted">{[keyTypeName(mk.type), mk.createdAt ? t('tạo {0}', fmtDate(mk.createdAt)) : '', mk.encrypted ? t('có mật khẩu') : ''].filter(Boolean).join(', ')}</span>
         </div>
       </div>
       {#each [['SHA256', mk.sha256], ['MD5', mk.md5], ['Public key', mk.public], ['File', mk.path]] as [label, val] (label)}
         <div class="kv">
           <span class="k">{label}</span>
           <span class="v mono">{val}</span>
-          <button class="ghost icon-btn" type="button" aria-label="Copy {label}" onclick={() => copy(label, val)}><Icon name="copy" size={16} /></button>
+          <button class="ghost icon-btn" type="button" aria-label={t('Copy {0}', label)} onclick={() => copy(label, val)}><Icon name="copy" size={16} /></button>
         </div>
       {/each}
       <div class="kbtns">
-        <button class="btn primary" type="button" onclick={() => (install = { id: 'machine', name: 'key của máy này' })}>Cài key lên VPS</button>
-        <button class="btn" type="button" onclick={toVault} disabled={vaultBusy}>Lưu vào vault</button>
+        <button class="btn primary" type="button" onclick={() => (install = { id: 'machine', name: t('key của máy này') })}>{t('Cài key lên VPS')}</button>
+        <button class="btn" type="button" onclick={toVault} disabled={vaultBusy}>{t('Lưu vào vault')}</button>
       </div>
     </section>
   {:else if mk}
     <section class="box none">
       <Icon name="key" size={34} stroke="#E8B97A" width={1.6} />
-      <h2 class="big">Máy này chưa có SSH key</h2>
-      <p class="lead">Tạo một key để vào VPS không cần mật khẩu. Key được lưu trong thư mục <span class="mono small">.ssh</span> của bạn và dùng được với các phần mềm khác.</p>
+      <h2 class="big">{t('Máy này chưa có SSH key')}</h2>
+      <p class="lead">{sshHint[0]}<span class="mono small">.ssh</span>{sshHint[1]}</p>
       <form
         class="cform"
         novalidate
@@ -120,24 +125,24 @@
         }}
       >
         <div class="field">
-          <label for="kc">Tên để nhận ra key</label>
-          <input id="kc" class="input" bind:value={comment} placeholder="Ví dụ: may-nha" autocomplete="off" disabled={creating} />
+          <label for="kc">{t('Tên để nhận ra key')}</label>
+          <input id="kc" class="input" bind:value={comment} placeholder={t('Ví dụ: may-nha')} autocomplete="off" disabled={creating} />
         </div>
         <div class="field">
-          <label for="kp">Mật khẩu của key (không bắt buộc)</label>
+          <label for="kp">{t('Mật khẩu của key (không bắt buộc)')}</label>
           <PasswordInput id="kp" bind:value={pass} disabled={creating} />
         </div>
         <p class="err" role="alert">{createErr}</p>
-        <div><button class="btn primary" type="submit" disabled={creating}>{#if creating}<span class="spin"></span>{/if}Tạo key</button></div>
+        <div><button class="btn primary" type="submit" disabled={creating}>{#if creating}<span class="spin"></span>{/if}{t('Tạo key')}</button></div>
       </form>
     </section>
   {/if}
 
   <section class="vault">
     <div class="vhead">
-      <h2>Key trong vault</h2>
+      <h2>{t('Key trong vault')}</h2>
       {#if !importing}
-        <button class="ghost add" type="button" onclick={() => (importing = true)}><Icon name="plus" size={14} />Thêm key</button>
+        <button class="ghost add" type="button" onclick={() => (importing = true)}><Icon name="plus" size={14} />{t('Thêm key')}</button>
       {/if}
     </div>
     {#if importing}
@@ -145,7 +150,7 @@
         ondone={async (k) => {
           importing = false;
           await loadKeys();
-          toast(`Đã thêm ${k.name}.`);
+          toast(() => t('Đã thêm {0}.', k.name));
         }}
         oncancel={() => (importing = false)}
       />
@@ -155,16 +160,16 @@
       <div class="vrow">
         <span class="vname">
           <strong>{k.name}</strong>
-          <span class="muted small">{keyTypeName(k.type)}, {k.usedBy ? `đang dùng cho ${k.usedBy} host` : 'chưa dùng cho host nào'}</span>
+          <span class="muted small">{k.usedBy ? t('{0}, đang dùng cho {1} host', keyTypeName(k.type), k.usedBy) : t('{0}, chưa dùng cho host nào', keyTypeName(k.type))}</span>
         </span>
         <span class="vright">
           <span class="mono fp">{shortFp(k.fingerprint)}</span>
-          <button class="ghost act" type="button" onclick={() => (install = { id: k.id, name: k.name })}>Cài lên VPS</button>
-          <button class="ghost warn act" type="button" aria-label="Xóa {k.name}" onclick={() => (del = k)}>Xóa</button>
+          <button class="ghost act" type="button" onclick={() => (install = { id: k.id, name: k.name })}>{t('Cài lên VPS')}</button>
+          <button class="ghost warn act" type="button" aria-label={t('Xóa {0}', k.name)} onclick={() => (del = k)}>{t('Xóa')}</button>
         </span>
       </div>
     {:else}
-      {#if !importing}<p class="muted">Chưa có key nào trong vault. Key trong vault đi theo danh sách sang máy khác và chia sẻ được cho người khác.</p>{/if}
+      {#if !importing}<p class="muted">{t('Chưa có key nào trong vault. Key trong vault đi theo danh sách sang máy khác và chia sẻ được cho người khác.')}</p>{/if}
     {/each}
   </section>
 </main>
@@ -176,9 +181,9 @@
 {#if del}
   {@const k = del}
   <Confirm
-    title="Xóa {k.name}?"
-    text={k.usedBy ? `Key này đang dùng cho ${k.usedBy} host. Các host đó sẽ không đăng nhập được bằng key nữa.` : 'Key sẽ bị xóa khỏi vault.'}
-    action="Xóa key"
+    title={t('Xóa {0}?', k.name)}
+    text={k.usedBy ? t('Key này đang dùng cho {0} host. Các host đó sẽ không đăng nhập được bằng key nữa.', k.usedBy) : t('Key sẽ bị xóa khỏi vault.')}
+    action={t('Xóa key')}
     run={async () => {
       await api.DeleteKey(k.id);
       await loadKeys();
@@ -188,8 +193,8 @@
 {/if}
 
 {#if vaultAsk}
-  <Dialog title="Lưu key vào vault" onclose={() => { vaultAsk = false; vaultPass = ''; vaultErr = ''; }}>
-    <p class="lead">Key của máy này có mật khẩu. Nhập mật khẩu của key để lưu vào vault.</p>
+  <Dialog title={t('Lưu key vào vault')} onclose={() => { vaultAsk = false; vaultPass = ''; vaultErr = ''; }}>
+    <p class="lead">{t('Key của máy này có mật khẩu. Nhập mật khẩu của key để lưu vào vault.')}</p>
     <form
       class="cform"
       novalidate
@@ -199,11 +204,11 @@
       }}
     >
       <div class="field">
-        <label for="vp">Mật khẩu của key</label>
+        <label for="vp">{t('Mật khẩu của key')}</label>
         <PasswordInput id="vp" bind:value={vaultPass} autofocus invalid={!!vaultErr} describedby="vp-err" />
         <span class="err" id="vp-err" role="alert">{vaultErr}</span>
       </div>
-      <div><button class="btn primary" type="submit" disabled={vaultBusy}>Lưu vào vault</button></div>
+      <div><button class="btn primary" type="submit" disabled={vaultBusy}>{t('Lưu vào vault')}</button></div>
     </form>
   </Dialog>
 {/if}

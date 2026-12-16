@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"termipug/internal/i18n"
 )
 
 // Kinds of files, stored in the private appProperties of each file.
@@ -65,7 +67,7 @@ func (r fileResource) file() *File {
 	return &File{ID: r.ID, Name: r.Name, Revision: rev, Modified: r.ModifiedTime}
 }
 
-var errBadReply = errors.New("Google Drive trả lời không đúng dạng. Hãy thử lại sau.")
+var errBadReply = i18n.Error("Google Drive trả lời không đúng dạng. Hãy thử lại sau.")
 
 // parseFile treats a file in the trash as gone.
 func parseFile(body []byte) (*File, error) {
@@ -261,10 +263,10 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 func (c *Client) ShareWith(ctx context.Context, id, email string) (permissionID string, err error) {
 	email = strings.TrimSpace(email)
 	if !validEmail(email) {
-		return "", errors.New("Email không hợp lệ. Hãy nhập dạng ten@gmail.com.")
+		return "", errors.New(i18n.T("Email không hợp lệ. Hãy nhập dạng ten@gmail.com."))
 	}
 	if strings.EqualFold(email, c.Email()) {
-		return "", errors.New("Đây là email của chính bạn. Hãy nhập email của người nhận.")
+		return "", errors.New(i18n.T("Đây là email của chính bạn. Hãy nhập email của người nhận."))
 	}
 	u, err := c.fileURL(c.ep.api, id, "/permissions", "sendNotificationEmail=true&fields=id")
 	if err != nil {

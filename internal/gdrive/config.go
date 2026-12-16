@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+
+	"termipug/internal/i18n"
 )
 
 // The whole folder is embedded so that the build works without
@@ -35,7 +37,7 @@ func loadConfig(fsys fs.FS) (*oauthConfig, error) {
 		err = json.Unmarshal(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")), &doc)
 	}
 	if err != nil || doc.Installed == nil || doc.Installed.ClientID == "" {
-		return nil, withKind(ErrNotConfigured, "File oauth_client.json không đúng. Hãy tải lại file JSON của OAuth client loại Desktop app rồi build lại Termipug.")
+		return nil, withKind(ErrNotConfigured, i18n.Error("File oauth_client.json không đúng. Hãy tải lại file JSON của OAuth client loại Desktop app rồi build lại Termipug."))
 	}
 	return doc.Installed, nil
 }

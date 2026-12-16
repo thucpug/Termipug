@@ -1,6 +1,8 @@
 // Types shared with the Go side. See docs/architecture.md, "Giao diện gọi Go".
 // Ids are opaque strings (received ones look like inbox:<inboxId>:<hostId>).
 
+import type { HistoryEntry } from './suggest';
+
 export type VaultState = 'new' | 'locked' | 'open';
 export type SyncKind = 'off' | 'idle' | 'syncing' | 'offline' | 'error' | 'foreign';
 
@@ -15,6 +17,7 @@ export interface Status {
   state: VaultState;
   sync: SyncState;
   version: string;
+  lang: string;
 }
 
 export type AuthKind = 'password' | 'machine' | 'vault';
@@ -32,6 +35,8 @@ export interface HostView {
   osManual: boolean;
   note: string;
   legacyAlgos: boolean;
+  /** Rental end, "YYYY-MM-DD"; empty = unknown. */
+  expiresAt: string;
   lastUsed: number;
   hasPassword: boolean;
   readOnly: boolean;
@@ -53,6 +58,8 @@ export interface HostInput {
   osManual: boolean;
   note: string;
   legacyAlgos: boolean;
+  /** "YYYY-MM-DD" or empty. */
+  expiresAt: string;
 }
 
 export interface GroupView {
@@ -117,6 +124,9 @@ export interface LogView {
 export interface Settings {
   fontFamily: string;
   fontSize: number;
+  termTheme: string;
+  noSuggest: boolean;
+  noHighlight: boolean;
   copyOnSelect: boolean;
   logOutput: boolean;
   logKeepDays: number;
@@ -161,6 +171,7 @@ export interface SessionStateEvent {
   hostKey?: HostKeyInfo;
   startedAt?: number;
   canSave?: boolean;
+  retry?: boolean;
 }
 
 export interface SessionDataEvent {
@@ -173,10 +184,33 @@ export interface SessionLatencyEvent {
   ms: number;
 }
 
+/** Where dropped files would go. Guessed: the shell may be in another directory. */
+export interface UploadPlan {
+  dir: string;
+  guessed: boolean;
+  writable: boolean;
+  files: number;
+  bytes: number;
+  existing: string[];
+}
+
+export interface UploadEvent {
+  id: string;
+  sid: string;
+  name: string;
+  done: number;
+  total: number;
+  files: number;
+  filesDone: number;
+  state: 'running' | 'done' | 'error' | 'cancelled';
+  message: string;
+}
+
 /** Every method the Go App object exposes to the frontend. */
 export interface GoApp {
   Ready(): Promise<void>;
   Status(): Promise<Status>;
+  SetLanguage(lang: string): Promise<void>;
   CreateVault(password: string, remember: boolean): Promise<string>;
   Unlock(secret: string, recovery: boolean, remember: boolean): Promise<void>;
   Lock(): Promise<void>;
@@ -208,6 +242,7 @@ export interface GoApp {
   OpenSession(hostID: string, cols: number, rows: number): Promise<string>;
   OpenQuick(target: string, cols: number, rows: number): Promise<string>;
   Reconnect(sid: string, cols: number, rows: number): Promise<void>;
+  AutoReconnect(sid: string): Promise<void>;
   SessionInput(sid: string, b64: string): Promise<void>;
   SessionResize(sid: string, cols: number, rows: number): Promise<void>;
   SessionAck(sid: string, n: number): Promise<void>;
@@ -216,10 +251,17 @@ export interface GoApp {
   AnswerPassword(sid: string, password: string, save: boolean, ok: boolean): Promise<void>;
   SaveQuickHost(sid: string, name: string): Promise<HostView>;
 
+  PrepareUpload(sid: string, paths: string[]): Promise<UploadPlan>;
+  StartUpload(sid: string, paths: string[], dir: string, overwrite: boolean): Promise<string>;
+  CancelUpload(id: string): Promise<void>;
+
   Logs(): Promise<LogView[]>;
   ReadLog(id: string): Promise<string>;
   ExportLog(id: string): Promise<void>;
   GetSettings(): Promise<Settings>;
+  CommandHistory(): Promise<HistoryEntry[]>;
+  AddCommand(hostId: string, cmd: string): Promise<void>;
+  ClearHistory(): Promise<void>;
   SaveSettings(s: Settings): Promise<void>;
   OpenDataFolder(): Promise<void>;
   ExportBackup(): Promise<void>;
@@ -246,12 +288,14 @@ export interface WailsRuntime {
   Quit(): void;
   ClipboardGetText(): Promise<string>;
   ClipboardSetText(text: string): Promise<boolean>;
+  OnFileDrop(cb: (x: number, y: number, paths: string[]) => void, useDropTarget: boolean): void;
 }
 
 export interface EventMap {
   'session:data': SessionDataEvent;
   'session:state': SessionStateEvent;
   'session:latency': SessionLatencyEvent;
+  'upload:state': UploadEvent;
   'hosts:changed': undefined;
   'sync:state': SyncState;
 }

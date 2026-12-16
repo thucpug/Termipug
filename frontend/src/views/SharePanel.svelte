@@ -2,6 +2,7 @@
   import Confirm from '../components/Confirm.svelte';
   import Icon from '../components/Icon.svelte';
   import { api, copyText, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { app, closePanel, loadList, openPanel, toast } from '../lib/state.svelte';
   import { fmtDate } from '../lib/text';
   import type { ShareInfo } from '../lib/types';
@@ -20,6 +21,10 @@
 
   const group = $derived(app.groupById(groupId));
   const loggedIn = $derived(app.sync.state !== 'off' && !!app.sync.email);
+  // Around the bold host names; the count picks singular or plural in English.
+  const blocked = $derived(
+    t('{0} đăng nhập bằng key cá nhân của bạn nên chưa được chia sẻ.', '\u0001', info?.blockedHosts.length ?? 0).split('\u0001'),
+  );
 
   async function load() {
     loadErr = '';
@@ -36,11 +41,11 @@
   async function share() {
     const m = email.trim();
     if (!m) {
-      error = 'Nhập Gmail của người nhận.';
+      error = t('Nhập Gmail của người nhận.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) {
-      error = 'Gmail chưa đúng dạng ten@gmail.com.';
+      error = t('Gmail chưa đúng dạng ten@gmail.com.');
       return;
     }
     busy = true;
@@ -88,26 +93,26 @@
   async function copyCode() {
     if (!info?.code) return;
     await copyText(info.code);
-    toast('Đã copy mã chia sẻ.');
+    toast(() => t('Đã copy mã chia sẻ.'));
   }
 </script>
 
 <section class="panel" aria-labelledby="sh-title">
   <div class="panel-head">
-    <h1 id="sh-title">Chia sẻ nhóm {group?.name ?? info?.name ?? ''}</h1>
-    <button class="ghost icon-btn" type="button" aria-label="Đóng" onclick={closePanel}><Icon name="close" size={17} /></button>
+    <h1 id="sh-title">{t('Chia sẻ nhóm {0}', group?.name ?? info?.name ?? '')}</h1>
+    <button class="ghost icon-btn" type="button" aria-label={t('Đóng')} onclick={closePanel}><Icon name="close" size={17} /></button>
   </div>
-  <p class="lead">Người nhận xem và kết nối được, không sửa được danh sách của bạn.</p>
+  <p class="lead">{t('Người nhận xem và kết nối được, không sửa được danh sách của bạn.')}</p>
 
   {#if !loggedIn}
     <div class="note-info">
-      <span>Chia sẻ đi qua Google Drive của bạn. Đăng nhập Google trước.</span>
+      <span>{t('Chia sẻ đi qua Google Drive của bạn. Đăng nhập Google trước.')}</span>
     </div>
     <div>
       <button class="btn primary" type="button" onclick={login} disabled={googleBusy}>
-        {#if googleBusy}<span class="spin"></span>Đang chờ trình duyệt…{:else}Đăng nhập Google{/if}
+        {#if googleBusy}<span class="spin"></span>{t('Đang chờ trình duyệt…')}{:else}{t('Đăng nhập Google')}{/if}
       </button>
-      {#if googleBusy}<button class="ghost cancel" type="button" onclick={() => api.CancelGoogle()}>Hủy</button>{/if}
+      {#if googleBusy}<button class="ghost cancel" type="button" onclick={() => api.CancelGoogle()}>{t('Hủy')}</button>{/if}
     </div>
     <p class="err" role="alert">{error}</p>
   {:else}
@@ -120,10 +125,10 @@
       }}
     >
       <div class="field">
-        <label for="sm">Gmail người nhận</label>
-        <input id="sm" class="input" type="email" bind:value={email} placeholder="ten@gmail.com" autocomplete="off" spellcheck="false" disabled={busy} aria-describedby="sm-err" aria-invalid={!!error} />
+        <label for="sm">{t('Gmail người nhận')}</label>
+        <input id="sm" class="input" type="email" bind:value={email} placeholder={t('ten@gmail.com')} autocomplete="off" spellcheck="false" disabled={busy} aria-describedby="sm-err" aria-invalid={!!error} />
       </div>
-      <button class="btn primary" type="submit" disabled={busy}>{#if busy}<span class="spin"></span>{/if}Chia sẻ</button>
+      <button class="btn primary" type="submit" disabled={busy}>{#if busy}<span class="spin"></span>{/if}{t('Chia sẻ')}</button>
     </form>
     <p class="err" id="sm-err" role="alert">{error}</p>
     {#if loadErr}<p class="err" role="alert">{loadErr}</p>{/if}
@@ -135,10 +140,10 @@
             <li>
               <span class="who">
                 <span class="mail">{r.email}</span>
-                <span class="since">Chia sẻ từ {fmtDate(r.addedAt)}</span>
+                <span class="since">{t('Chia sẻ từ {0}', fmtDate(r.addedAt))}</span>
               </span>
-              <button class="ghost warn stop" type="button" aria-label="Ngừng chia sẻ với {r.email}" onclick={() => stop(r.email)} disabled={removing !== ''}>
-                {removing === r.email ? 'Đang ngừng…' : 'Ngừng'}
+              <button class="ghost warn stop" type="button" aria-label={t('Ngừng chia sẻ với {0}', r.email)} onclick={() => stop(r.email)} disabled={removing !== ''}>
+                {removing === r.email ? t('Đang ngừng…') : t('Ngừng')}
               </button>
             </li>
           {/each}
@@ -147,12 +152,12 @@
 
       {#if info.code}
         <div class="code">
-          <span class="h">Mã chia sẻ</span>
+          <span class="h">{t('Mã chia sẻ')}</span>
           <span class="mono val">{info.code}</span>
           <span class="help">
-            {newCode ? 'Mã đã đổi. Gửi mã mới cho những người còn lại qua Zalo hoặc Telegram.' : 'Gửi mã này cho người nhận qua Zalo hoặc Telegram. Thiếu mã thì không mở được.'}
+            {newCode ? t('Mã đã đổi. Gửi mã mới cho những người còn lại qua Zalo hoặc Telegram.') : t('Gửi mã này cho người nhận qua Zalo hoặc Telegram. Thiếu mã thì không mở được.')}
           </span>
-          <div><button class="btn" type="button" onclick={copyCode}><Icon name="copy" size={16} />Copy mã</button></div>
+          <div><button class="btn" type="button" onclick={copyCode}><Icon name="copy" size={16} />{t('Copy mã')}</button></div>
         </div>
       {/if}
 
@@ -160,12 +165,11 @@
         <div class="note-warn">
           <span class="ic"><Icon name="warn" size={17} stroke="#F2A184" /></span>
           <span>
-            {#each info.blockedHosts as b, i (b.id)}<strong>{b.name}</strong>{i < info.blockedHosts.length - 1 ? ', ' : ''}{/each}
-            đăng nhập bằng key cá nhân của bạn nên chưa được chia sẻ.
+            {blocked[0]}{#each info.blockedHosts as b, i (b.id)}<strong>{b.name}</strong>{i < info.blockedHosts.length - 1 ? ', ' : ''}{/each}{blocked[1]}
             {#if info.blockedHosts.length === 1}
-              <button class="linkbtn" type="button" onclick={() => openPanel({ kind: 'edit', id: info!.blockedHosts[0].id })}>Đổi cách đăng nhập</button>
+              <button class="linkbtn" type="button" onclick={() => openPanel({ kind: 'edit', id: info!.blockedHosts[0].id })}>{t('Đổi cách đăng nhập')}</button>
             {:else}
-              Sửa từng host để đổi cách đăng nhập.
+              {t('Sửa từng host để đổi cách đăng nhập.')}
             {/if}
           </span>
         </div>
@@ -173,7 +177,7 @@
 
       {#if info.recipients.length}
         <div class="bottom">
-          <button class="btn danger" type="button" onclick={() => (confirmAll = true)}>Ngừng chia sẻ cả nhóm</button>
+          <button class="btn danger" type="button" onclick={() => (confirmAll = true)}>{t('Ngừng chia sẻ cả nhóm')}</button>
         </div>
       {/if}
     {/if}
@@ -182,9 +186,9 @@
 
 {#if confirmAll}
   <Confirm
-    title="Ngừng chia sẻ nhóm {group?.name ?? ''}?"
-    text="Mọi người nhận sẽ không còn thấy nhóm này. Mã chia sẻ cũ hết hiệu lực."
-    action="Ngừng chia sẻ"
+    title={t('Ngừng chia sẻ nhóm {0}?', group?.name ?? '')}
+    text={t('Mọi người nhận sẽ không còn thấy nhóm này. Mã chia sẻ cũ hết hiệu lực.')}
+    action={t('Ngừng chia sẻ')}
     run={async () => {
       info = await api.Unshare(groupId, '');
       newCode = false;

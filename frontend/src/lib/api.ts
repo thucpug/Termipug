@@ -2,6 +2,7 @@
 // (window.runtime). In a plain browser, without window.go, it loads sample data
 // from ./mock.ts by dynamic import, so the mock stays out of the main bundle.
 
+import { t } from './i18n.svelte';
 import type { Backend, EventMap, GoApp, WailsRuntime } from './types';
 
 declare global {
@@ -35,7 +36,7 @@ function be(): Backend {
   return backend;
 }
 
-/** Typed calls into Go. Every method returns a promise; errors are Vietnamese strings. */
+/** Typed calls into Go. Every method returns a promise; errors are strings in the user's language. */
 export const api: GoApp = new Proxy({} as GoApp, {
   get(_t, key: string) {
     return (...args: unknown[]) => {
@@ -56,6 +57,11 @@ export const win = {
   quit: () => be().runtime.Quit(),
 };
 
+/** Calls cb with the absolute paths after files are dropped anywhere on the page. */
+export function onFileDrop(cb: (paths: string[]) => void): void {
+  be().runtime.OnFileDrop((_x, _y, paths) => cb((paths ?? []).filter(Boolean)), false);
+}
+
 export async function copyText(text: string): Promise<void> {
   await be().runtime.ClipboardSetText(text);
 }
@@ -68,7 +74,7 @@ export async function readClipboard(): Promise<string> {
 export function errText(e: unknown): string {
   if (typeof e === 'string') return e;
   if (e instanceof Error) return e.message;
-  return 'Có lỗi không rõ. Hãy thử lại.';
+  return t('Có lỗi không rõ. Hãy thử lại.');
 }
 
 const enc = new TextEncoder();

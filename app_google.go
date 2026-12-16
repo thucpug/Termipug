@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"termipug/internal/gdrive"
+	"termipug/internal/i18n"
 	"termipug/internal/logs"
 	"termipug/internal/model"
 	"termipug/internal/vault"
@@ -50,14 +51,14 @@ type ShareInfo struct {
 // the frontend.
 func (a *App) googleFlow(fn func(ctx context.Context) error) error {
 	if a.drive == nil {
-		return errors.New("Không mở được thư mục dữ liệu Google trên máy này.")
+		return errors.New(i18n.T("Không mở được thư mục dữ liệu Google trên máy này."))
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 6*time.Minute)
 	defer cancel()
 	a.mu.Lock()
 	if a.googleCancel != nil {
 		a.mu.Unlock()
-		return errors.New("Đang có thao tác Google khác. Hãy hoàn tất hoặc hủy thao tác đó trước.")
+		return errors.New(i18n.T("Đang có thao tác Google khác. Hãy hoàn tất hoặc hủy thao tác đó trước."))
 	}
 	a.googleCancel = cancel
 	if a.pushCancel != nil { // the user does not wait for a background upload
@@ -76,17 +77,17 @@ func (a *App) googleFlow(fn func(ctx context.Context) error) error {
 			a.shares.kick()
 		}
 	}()
-	return inVietnamese(fn(ctx))
+	return inUserLanguage(fn(ctx))
 }
 
-// inVietnamese replaces the bare errors of an ended context, which Drive calls
-// return as they are.
-func inVietnamese(err error) error {
+// inUserLanguage replaces the bare errors of an ended context, which Drive
+// calls return as they are.
+func inUserLanguage(err error) error {
 	switch err {
 	case context.Canceled:
-		return errors.New("Đã hủy thao tác Google.")
+		return errors.New(i18n.T("Đã hủy thao tác Google."))
 	case context.DeadlineExceeded:
-		return errors.New("Google trả lời quá lâu nên Termipug đã dừng. Hãy thử lại.")
+		return errors.New(i18n.T("Google trả lời quá lâu nên Termipug đã dừng. Hãy thử lại."))
 	}
 	return err
 }
@@ -105,7 +106,7 @@ func (a *App) GoogleLogin() error {
 		if err := a.drive.Login(ctx, a.browse); err != nil {
 			return err
 		}
-		a.event(logs.Kind("sync"), "Đăng nhập Google", a.drive.Email(), true)
+		a.event(logs.Kind("sync"), i18n.T("Đăng nhập Google"), a.drive.Email(), true)
 		go func() { _ = a.SyncNow() }()
 		return nil
 	})
@@ -114,7 +115,7 @@ func (a *App) GoogleLogin() error {
 func (a *App) GoogleLogout() error {
 	return a.googleFlow(func(ctx context.Context) error {
 		err := a.drive.Logout(ctx)
-		a.event(logs.Kind("sync"), "Đăng xuất Google", "Danh sách vẫn còn trên máy này", true)
+		a.event(logs.Kind("sync"), i18n.T("Đăng xuất Google"), i18n.T("Danh sách vẫn còn trên máy này"), true)
 		go func() { _ = a.SyncNow() }() // reports "off"
 		return err
 	})
@@ -126,7 +127,7 @@ func (a *App) GoogleRestore() (Restore, error) {
 	var r Restore
 	err := a.googleFlow(func(ctx context.Context) error {
 		if a.store.Exists() {
-			return errors.New("Máy này đã có danh sách.")
+			return errors.New(i18n.T("Máy này đã có danh sách."))
 		}
 		if !a.drive.LoggedIn() {
 			if err := a.drive.Login(ctx, a.browse); err != nil {
@@ -160,7 +161,7 @@ func (a *App) SyncNow() error {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
 	defer cancel()
-	return inVietnamese(s.SyncNow(ctx))
+	return inUserLanguage(s.SyncNow(ctx))
 }
 
 // LinkForeign switches this computer to the vault already on Drive and brings
@@ -172,7 +173,7 @@ func (a *App) LinkForeign(password string) error {
 			return err
 		}
 		if f == nil {
-			return errors.New("Không còn thấy danh sách trên Google Drive.")
+			return errors.New(i18n.T("Không còn thấy danh sách trên Google Drive."))
 		}
 		raw, _, err := a.drive.Download(ctx, f.ID)
 		if err != nil {
@@ -195,7 +196,7 @@ func (a *App) LinkForeign(password string) error {
 	if err != nil {
 		return err
 	}
-	a.event(logs.Kind("sync"), "Chuyển sang danh sách trên Google Drive", "Đã gộp host của máy này", true)
+	a.event(logs.Kind("sync"), i18n.T("Chuyển sang danh sách trên Google Drive"), i18n.T("Đã gộp host của máy này"), true)
 	_ = a.SyncNow() // the switch is done; a problem here shows in the sync state
 	return nil
 }
@@ -207,9 +208,9 @@ func (a *App) syncChanged(s gdrive.State) {
 	a.emit("sync:state", s)
 	switch {
 	case s.State == "error" || s.State == "foreign":
-		a.eventOnce(logs.Kind("sync"), "Đồng bộ Google Drive", s.Message)
+		a.eventOnce(logs.Kind("sync"), "sync", i18n.T("Đồng bộ Google Drive"), s.Message)
 	case s.State == "idle" && s.LastSync > 0:
-		a.eventOnce(logs.Kind("sync"), "Đồng bộ Google Drive", "")
+		a.eventOnce(logs.Kind("sync"), "sync", i18n.T("Đồng bộ Google Drive"), "")
 		a.shares.kick()
 	}
 }
@@ -232,7 +233,7 @@ func sharePayload(d *model.Data, groupID, owner string) (model.SharePayload, []B
 			blocked = append(blocked, BlockedHost{h.ID, h.Name})
 			continue
 		}
-		h.GroupID, h.Note = "", "" // notes are private to the owner
+		h.GroupID, h.Note, h.ExpiresAt = "", "", "" // notes and renewal dates are the owner's business
 		p.Hosts = append(p.Hosts, h)
 		addrs[hostPort(h)] = true
 		if h.Auth == model.AuthVault {
@@ -268,7 +269,7 @@ func (a *App) shareState(groupID string) (shareState, error) {
 	}
 	err := a.store.View(func(d *model.Data) error {
 		if find(d.Groups, groupID) == nil {
-			return errors.New("Nhóm này không còn nữa.")
+			return errors.New(i18n.T("Nhóm này không còn nữa."))
 		}
 		st.payload, st.blocked = sharePayload(d, groupID, owner)
 		if s := find(d.Shares, groupID); s != nil {
@@ -314,7 +315,7 @@ func (a *App) saveShare(s model.Share) error {
 // while the recipients can still read it.
 func (a *App) checkOwner(s model.Share) error {
 	if s.Owner != "" && !strings.EqualFold(s.Owner, a.drive.Email()) {
-		return errors.New("Nhóm này được chia sẻ từ tài khoản " + s.Owner + ". Hãy đăng nhập Google bằng tài khoản đó rồi thử lại.")
+		return errors.New(i18n.T("Nhóm này được chia sẻ từ tài khoản %s. Hãy đăng nhập Google bằng tài khoản đó rồi thử lại.", s.Owner))
 	}
 	return nil
 }
@@ -354,7 +355,7 @@ func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	err := a.googleFlow(func(ctx context.Context) error {
 		if !a.drive.LoggedIn() {
-			return errors.New("Hãy đăng nhập Google trong Cài đặt trước khi chia sẻ.")
+			return errors.New(i18n.T("Hãy đăng nhập Google trong Cài đặt trước khi chia sẻ."))
 		}
 		st, err := a.shareState(groupID)
 		if err != nil {
@@ -364,15 +365,15 @@ func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
 			return err
 		}
 		if email == strings.ToLower(a.drive.Email()) {
-			return errors.New("Đây là Gmail của chính bạn.")
+			return errors.New(i18n.T("Đây là Gmail của chính bạn."))
 		}
 		for _, r := range st.share.Recipients {
 			if r.Email == email {
-				return errors.New("Nhóm này đã được chia sẻ với " + email + ".")
+				return errors.New(i18n.T("Nhóm này đã được chia sẻ với %s.", email))
 			}
 		}
 		if len(st.payload.Hosts) == 0 {
-			return errors.New("Nhóm này chưa có host nào chia sẻ được.")
+			return errors.New(i18n.T("Nhóm này chưa có host nào chia sẻ được."))
 		}
 		if !st.exists {
 			s := model.Share{Meta: model.Meta{ID: groupID}, Owner: a.drive.Email(), Key: newShareKey(), Recipients: []model.Recipient{}}
@@ -409,7 +410,7 @@ func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
 			_ = a.drive.Revoke(undo, st.share.FileID, pid)
 			return err
 		}
-		a.event(logs.Kind("share"), "Chia sẻ nhóm "+st.payload.GroupName, "Đã cho "+email+" xem", true)
+		a.event(logs.Kind("share"), i18n.T("Chia sẻ nhóm %s", st.payload.GroupName), i18n.T("Đã cho %s xem", email), true)
 		return nil
 	})
 	if err != nil {
@@ -444,7 +445,7 @@ func (a *App) Unshare(groupID, email string) (ShareInfo, error) {
 			if err := a.dropShare(ctx, st.share); err != nil {
 				return err
 			}
-			a.event(logs.Kind("share"), "Ngừng chia sẻ nhóm "+name, "Không còn ai xem được", true)
+			a.event(logs.Kind("share"), i18n.T("Ngừng chia sẻ nhóm %s", name), i18n.T("Không còn ai xem được"), true)
 			return nil
 		}
 		// Asked again after the upload below failed: the key is new already, and
@@ -463,14 +464,14 @@ func (a *App) Unshare(groupID, email string) (ShareInfo, error) {
 			}
 		}
 		a.shares.forget(a, groupID) // if the upload below fails, the worker repeats it
-		result := "Đã ngừng với " + email
+		result := i18n.T("Đã ngừng với %s", email)
 		if _, err := a.drive.Update(ctx, st.share.FileID, raw); err != nil {
 			if !removed {
 				return err
 			}
-			result += ". Bản mới cho những người còn lại sẽ được tải lên ở lần đồng bộ sau"
+			result = i18n.T("Đã ngừng với %s. Bản mới cho những người còn lại sẽ được tải lên ở lần đồng bộ sau", email)
 		}
-		a.event(logs.Kind("share"), "Ngừng chia sẻ nhóm "+name, result, true)
+		a.event(logs.Kind("share"), i18n.T("Ngừng chia sẻ nhóm %s", name), result, true)
 		return nil
 	})
 	if err != nil {
@@ -488,7 +489,7 @@ func (a *App) JoinShare(code string) error {
 	}
 	return a.googleFlow(func(ctx context.Context) error {
 		if !a.drive.LoggedIn() {
-			return errors.New("Hãy đăng nhập Google trước.")
+			return errors.New(i18n.T("Hãy đăng nhập Google trước."))
 		}
 		raw, _, err := a.drive.Download(ctx, fileID) // works at once when the file was picked before
 		if errors.Is(err, gdrive.ErrNotFound) {
@@ -511,20 +512,20 @@ func (a *App) ImportShareFile(code string) error {
 	if err != nil {
 		return err
 	}
-	path, err := a.ask.open("Chọn file Termipug đã tải từ Google Drive")
+	path, err := a.ask.open(i18n.T("Chọn file Termipug đã tải từ Google Drive"))
 	if err != nil {
 		return err
 	}
 	if path == "" { // nil would be shown as "received"
-		return errors.New("Bạn chưa chọn file nào.")
+		return errors.New(i18n.T("Bạn chưa chọn file nào."))
 	}
 	st, err := os.Stat(path)
 	if err != nil || st.Size() > 32<<20 {
-		return errors.New("Không đọc được file này.")
+		return errors.New(i18n.T("Không đọc được file này."))
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return errors.New("Không đọc được file này.")
+		return errors.New(i18n.T("Không đọc được file này."))
 	}
 	return a.acceptShare(fileID, key, raw)
 }
@@ -539,7 +540,7 @@ func (a *App) acceptShare(fileID string, key, raw []byte) error {
 	err = a.store.Update(func(d *model.Data) error {
 		for _, s := range d.Shares {
 			if !s.Deleted && s.FileID == fileID {
-				return errors.New("Đây là nhóm do chính bạn chia sẻ.")
+				return errors.New(i18n.T("Đây là nhóm do chính bạn chia sẻ."))
 			}
 		}
 		for i := range d.Inboxes {
@@ -552,7 +553,7 @@ func (a *App) acceptShare(fileID string, key, raw []byte) error {
 		return nil
 	})
 	if err == nil {
-		a.event(logs.Kind("share"), "Nhận nhóm "+p.GroupName, "Từ "+p.Owner, true)
+		a.event(logs.Kind("share"), i18n.T("Nhận nhóm %s", p.GroupName), i18n.T("Từ %s", p.Owner), true)
 	}
 	return err
 }
@@ -670,7 +671,7 @@ func (a *App) pushShares(ctx context.Context) {
 	// is nowhere left to stop the sharing by hand.
 	for _, s := range orphans {
 		if a.dropShare(ctx, s) == nil {
-			a.event(logs.Kind("share"), "Ngừng chia sẻ một nhóm đã xóa", "Không còn ai xem được", true)
+			a.event(logs.Kind("share"), i18n.T("Ngừng chia sẻ một nhóm đã xóa"), i18n.T("Không còn ai xem được"), true)
 		}
 	}
 	hashes := loadJSON[map[string]string](a.shareHashFile())
@@ -683,7 +684,7 @@ func (a *App) pushShares(ctx context.Context) {
 			continue
 		}
 		if err := a.checkOwner(st.share); err != nil {
-			a.eventOnce(logs.Kind("share"), "Cập nhật nhóm "+st.payload.GroupName, err.Error())
+			a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", st.payload.GroupName), err.Error())
 			continue
 		}
 		plain, err := json.Marshal(st.payload)
@@ -703,11 +704,11 @@ func (a *App) pushShares(ctx context.Context) {
 		}
 		if _, err := a.drive.Update(ctx, st.share.FileID, raw); err != nil {
 			if ctx.Err() == nil && !errors.Is(err, gdrive.ErrOffline) {
-				a.eventOnce(logs.Kind("share"), "Cập nhật nhóm "+st.payload.GroupName, err.Error())
+				a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", st.payload.GroupName), err.Error())
 			}
 			continue
 		}
-		a.eventOnce(logs.Kind("share"), "Cập nhật nhóm "+st.payload.GroupName, "")
+		a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", st.payload.GroupName), "")
 		hashes[id] = hash
 		_ = saveJSON(a.shareHashFile(), hashes)
 	}
@@ -734,7 +735,7 @@ func (a *App) pullInboxes(ctx context.Context) {
 			// not read again. Only drop it when the app had read it from Drive.
 			if a.inboxSeen(in.ID) {
 				_ = a.LeaveShare(in.ID)
-				a.event(logs.Kind("share"), "Nhóm "+in.Payload.GroupName, in.Payload.Owner+" đã ngừng chia sẻ", false)
+				a.event(logs.Kind("share"), i18n.T("Nhóm %s", in.Payload.GroupName), i18n.T("%s đã ngừng chia sẻ", in.Payload.Owner), false)
 			}
 			continue
 		}
@@ -744,10 +745,10 @@ func (a *App) pullInboxes(ctx context.Context) {
 		a.markInboxSeen(in.ID)
 		p, err := vault.OpenShare(raw, in.Key)
 		if err != nil {
-			a.eventOnce(logs.Kind("share"), "Nhóm "+in.Payload.GroupName, "Cần mã chia sẻ mới từ "+in.Payload.Owner)
+			a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, i18n.T("Nhóm %s", in.Payload.GroupName), i18n.T("Cần mã chia sẻ mới từ %s", in.Payload.Owner))
 			continue
 		}
-		a.eventOnce(logs.Kind("share"), "Nhóm "+in.Payload.GroupName, "")
+		a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, i18n.T("Nhóm %s", in.Payload.GroupName), "")
 		if reflect.DeepEqual(p, in.Payload) {
 			continue
 		}

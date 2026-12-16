@@ -18,6 +18,8 @@ import type {
   SyncState,
   WailsRuntime,
 } from './types';
+import { addDays, today as dayToday } from './expiry';
+import { t } from './i18n.svelte';
 
 const params = new URLSearchParams(location.search);
 const screen = params.get('screen') ?? 'main';
@@ -30,6 +32,8 @@ const today = (h: number, m: number) => {
   return d.getTime();
 };
 const daysAgo = (n: number, h: number, m: number) => today(h, m) - n * DAY;
+/** Rental end n days from today. */
+const expiresIn = (n: number) => addDays(dayToday(), n);
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fail = (msg: string) => Promise.reject(msg);
@@ -49,19 +53,19 @@ const shareCode: Record<string, string> = { 'g-game': 'TPUG1-9f2KxQ7mVb3LrT8dYwZ
 function host(id: string, name: string, user: string, addr: string, os: string, groupId: string, lastUsed: number, extra: Partial<HostView> = {}): HostView {
   return {
     id, name, addr, port: 22, user, groupId, auth: 'password', keyId: '', os, osManual: false, note: '',
-    legacyAlgos: false, lastUsed, hasPassword: true, readOnly: false, sharedBy: '', ...extra,
+    legacyAlgos: false, expiresAt: '', lastUsed, hasPassword: true, readOnly: false, sharedBy: '', ...extra,
   };
 }
 
 let hosts: HostView[] = [
   host('h1', 'Game 01', 'root', '203.0.113.10', 'ubuntu', 'g-game', today(9, 2)),
   host('h2', 'CDN Singapore', 'debian', '203.0.113.24', 'debian', 'g-web', today(8, 55)),
-  host('h3', 'Game 02', 'root', '203.0.113.11', 'almalinux', 'g-game', today(8, 12)),
+  host('h3', 'Game 02', 'root', '203.0.113.11', 'almalinux', 'g-game', today(8, 12), { expiresAt: expiresIn(12) }),
   host('h4', 'Web chính', 'root', '203.0.113.40', 'debian', 'g-web', daysAgo(1, 22, 47), { port: 2222 }),
   host('h5', 'Database + Admin', 'admin', '203.0.113.41', 'rocky', 'g-web', daysAgo(2, 9, 30), { auth: 'vault', keyId: 'k1', hasPassword: false }),
   host('h6', 'Game test', 'root', '203.0.113.18', 'centos', 'g-game', daysAgo(5, 16, 5), { auth: 'machine', hasPassword: false }),
   host('h7', 'CDN Hà Nội', 'debian', '203.0.113.31', 'ubuntu', 'g-web', daysAgo(6, 13, 20)),
-  host('h8', 'Proxy', 'root', '203.0.113.77', 'alpine', 'g-new', daysAgo(14, 20, 11), { note: 'hết hạn 20/03/2027' }),
+  host('h8', 'Proxy', 'root', '203.0.113.77', 'alpine', 'g-new', daysAgo(14, 20, 11), { note: 'Gói 1 GB, gia hạn theo năm', expiresAt: '2027-03-20' }),
   host('h9', 'VPS mới mua', 'root', '203.0.113.199', '', 'g-new', 0),
 ];
 
@@ -109,7 +113,7 @@ const logs: (LogView & { text: string })[] = [
 ];
 
 let settings: Settings = {
-  fontFamily: 'Cascadia Mono', fontSize: 15, copyOnSelect: true, logOutput: true, logKeepDays: 90, remember: true,
+  fontFamily: 'Cascadia Mono', fontSize: 15, termTheme: '', noSuggest: false, noHighlight: false, copyOnSelect: true, logOutput: true, logKeepDays: 90, remember: true,
   dataPath: '%APPDATA%\\Termipug\\vault.tpv',
 };
 
@@ -289,7 +293,8 @@ function groupViews(): GroupView[] {
 
 const app: GoApp = {
   Ready: async () => {},
-  Status: async () => ({ state: vaultState, sync, version: '0.1.0-mock' }),
+  Status: async () => ({ state: vaultState, sync, version: '0.1.0-mock', lang: new URLSearchParams(location.search).get('lang') ?? 'vi' }),
+  SetLanguage: async () => {},
   CreateVault: async (pw) => {
     await wait(400);
     if (pw.length < 4) return fail('Mật khẩu chính quá ngắn. Hãy dùng ít nhất 8 ký tự.');
@@ -346,7 +351,7 @@ const app: GoApp = {
   DuplicateHost: async (id) => {
     const h = hosts.find((x) => x.id === id);
     if (!h) return fail('Không tìm thấy host.');
-    const v = { ...h, id: `h${Date.now()}`, name: `${h.name} (bản sao)`, lastUsed: 0 };
+    const v = { ...h, id: `h${Date.now()}`, name: `${h.name} (bản sao)`, lastUsed: 0, expiresAt: '' };
     hosts = [...hosts, v];
     changed();
     return v;
@@ -356,6 +361,9 @@ const app: GoApp = {
     return 'matkhaumau';
   },
   ReorderGroups: async () => {},
+  CommandHistory: async () => [{ cmd: 'docker compose logs -f backup', host: '' }],
+  AddCommand: async () => {},
+  ClearHistory: async () => {},
   SaveGroup: async (id, name) => {
     if (groups.some((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== id)) return fail(`Đã có nhóm tên ${name}.`);
     if (id) groups = groups.map((g) => (g.id === id ? { ...g, name } : g));
@@ -427,6 +435,7 @@ const app: GoApp = {
       out(sid, `\nĐã kết nối lại.\n${s.prompt}`);
     }, 900);
   },
+  AutoReconnect: async () => {},
   SessionInput: async (sid, data) => {
     const s = sims.get(sid);
     if (!s) return;
@@ -468,6 +477,27 @@ const app: GoApp = {
     changed();
     return v;
   },
+
+  PrepareUpload: async (sid, paths) => {
+    await wait(300);
+    const names = paths.map(baseName);
+    if (names.includes('khoa.sys')) return fail('Không có quyền đọc khoa.sys trên máy này.');
+    const host = sims.get(sid)?.host.user ?? 'root';
+    return {
+      dir: host === 'root' ? '/root/mu' : `/home/${host}`,
+      guessed: names.some((n) => n.startsWith('doan')),
+      writable: !names.some((n) => n.startsWith('cam')),
+      files: names.length,
+      bytes: names.length * 24_500_000,
+      existing: names.filter((n) => n.startsWith('trung')),
+    };
+  },
+  StartUpload: async (sid, paths) => {
+    const id = `u${Date.now()}`;
+    void simUpload(id, sid, paths.map(baseName));
+    return id;
+  },
+  CancelUpload: async (id) => void cancelled.add(id),
 
   Logs: async () => logs.map(({ text: _t, ...l }) => l),
   ReadLog: async (id) => logs.find((l) => l.id === id)?.text ?? '',
@@ -546,6 +576,33 @@ function info(gid: string): ShareInfo {
   };
 }
 
+// ---------- uploads ----------
+
+const baseName = (p: string) => p.slice(p.lastIndexOf('\\') + 1);
+const cancelled = new Set<string>();
+
+async function simUpload(id: string, sid: string, names: string[]) {
+  const size = 24_500_000;
+  const total = size * names.length;
+  const e = { id, sid, total, files: names.length, message: '' };
+  for (let done = 0; done < total; done += 490_000) {
+    if (cancelled.has(id)) return emit('upload:state', { ...e, name: '', done, filesDone: 0, state: 'cancelled' });
+    const i = Math.floor(done / size);
+    if (names[i].startsWith('loi')) return emit('upload:state', { ...e, name: '', done, filesDone: i, state: 'error', message: 'VPS đã hết dung lượng đĩa.' });
+    emit('upload:state', { ...e, name: names[i], done, filesDone: i, state: 'running' });
+    await wait(100);
+  }
+  emit('upload:state', { ...e, name: '', done: total, filesDone: names.length, state: 'done' });
+}
+
+/** Drops made-up files on the terminal in front. */
+export function mockDrop(names: string[], type = 'drop') {
+  const dt = new DataTransfer();
+  for (const n of names) dt.items.add(new File(['x'], n));
+  const el = [...document.querySelectorAll('[data-drop]')].find((x) => x.clientHeight > 0);
+  el?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+}
+
 const runtime: WailsRuntime = {
   EventsOnMultiple(name, cb) {
     const set = listeners.get(name) ?? new Set();
@@ -560,6 +617,12 @@ const runtime: WailsRuntime = {
   ClipboardSetText: async (t) => {
     await navigator.clipboard?.writeText(t).catch(() => {});
     return true;
+  },
+  OnFileDrop(cb) {
+    window.addEventListener('drop', (e) => {
+      const paths = [...(e.dataTransfer?.files ?? [])].map((f) => `C:\\Users\\toi\\${f.name}`);
+      setTimeout(() => cb(e.x, e.y, paths), 0);
+    });
   },
 };
 
@@ -577,6 +640,11 @@ if (screen === 'empty') {
   machine = { ...machine, exists: false };
   sync = { state: 'off', email: '', lastSync: 0, message: '' };
 }
+if (screen === 'expiry') {
+  // every state of the reminder: overdue, today, urgent, soon, far
+  const exp: Record<string, number> = { h1: 3, h2: -1, h4: 0, h6: 6, h7: 25 };
+  hosts = hosts.map((h) => (h.id in exp ? { ...h, expiresAt: expiresIn(exp[h.id]) } : h));
+}
 if (screen === 'keys-none') machine = { ...machine, exists: false };
 if (screen === 'offline' || screen === 'conn-lost') sync = { ...sync, state: 'offline' };
 if (screen === 'settings-foreign') sync = { ...sync, state: 'foreign' };
@@ -587,9 +655,11 @@ export function createMockBackend(): Backend {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 50));
+/** text is the Vietnamese label; it is looked up in the current language (&lang=en). */
 async function clickText(text: string) {
+  const label = t(text);
   for (let i = 0; i < 40; i++) {
-    const el = [...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim().startsWith(text));
+    const el = [...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim().startsWith(label));
     if (el) {
       el.click();
       return el;
@@ -657,6 +727,9 @@ export async function applyScenario() {
       await bgTabs();
       openPanel({ kind: 'add' });
       break;
+    case 'expiry':
+      await bgTabs();
+      break;
     case 'edit':
       await bgTabs();
       openPanel({ kind: 'edit', id: 'h3' });
@@ -694,6 +767,23 @@ export async function applyScenario() {
       await openHost(byName('Game 01'));
       await openHost(byName('CDN Singapore'));
       st.active = st.tabs[0].key;
+      break;
+    case 'upload-over':
+    case 'upload':
+    case 'upload-done':
+    case 'upload-ask':
+    case 'upload-guess':
+    case 'upload-denied':
+    case 'upload-error':
+      await openHost(byName('Game 01'));
+      await wait(1200);
+      if (screen === 'upload-over') setInterval(() => mockDrop(['server.cfg'], 'dragover'), 200);
+      else if (screen === 'upload') mockDrop(['server.cfg', 'ban-do.zip', 'start.sh']);
+      else if (screen === 'upload-done') mockDrop(['s']);
+      else if (screen === 'upload-ask') mockDrop(['trung-server.cfg', 'trung-data', 'start.sh']);
+      else if (screen === 'upload-guess') mockDrop(['doan.zip']);
+      else if (screen === 'upload-denied') mockDrop(['cam.zip']);
+      else mockDrop(['loi.zip']);
       break;
     case 'conn-wait':
       await openHost(byName('CDN Singapore'));

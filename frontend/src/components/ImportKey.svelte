@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import type { KeyView } from '../lib/types';
   import PasswordInput from './PasswordInput.svelte';
 
@@ -29,18 +30,18 @@
 <div class="imp">
   <div class="row">
     <div class="field">
-      <label for="ik-name">Tên key</label>
-      <input id="ik-name" class="input" bind:value={name} placeholder="Ví dụ: Key nhóm Game" autocomplete="off" disabled={busy} />
+      <label for="ik-name">{t('Tên key')}</label>
+      <input id="ik-name" class="input" bind:value={name} placeholder={t('Ví dụ: Key nhóm Game')} autocomplete="off" disabled={busy} />
     </div>
     <div class="field">
-      <label for="ik-pass">Mật khẩu của key (nếu có)</label>
+      <label for="ik-pass">{t('Mật khẩu của key (nếu có)')}</label>
       <PasswordInput id="ik-pass" bind:value={pass} disabled={busy} />
     </div>
   </div>
   <p class="err" role="alert">{error}</p>
   <div class="btns">
-    <button class="btn" type="button" onclick={pick} disabled={busy}>{busy ? 'Đang chờ chọn file…' : 'Chọn file key…'}</button>
-    <button class="ghost cancel" type="button" onclick={oncancel} disabled={busy}>Hủy</button>
+    <button class="btn" type="button" onclick={pick} disabled={busy}>{busy ? t('Đang chờ chọn file…') : t('Chọn file key…')}</button>
+    <button class="ghost cancel" type="button" onclick={oncancel} disabled={busy}>{t('Hủy')}</button>
   </div>
 </div>
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Confirm from '../components/Confirm.svelte';
   import { api, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { fmtDate, keyTypeName } from '../lib/text';
   import type { KnownHostView } from '../lib/types';
 
@@ -22,8 +23,8 @@
 </script>
 
 <main class="page">
-  <h1>Known Hosts</h1>
-  <p class="lead intro">Dấu vân tay của các VPS bạn đã tin. Nếu một VPS đổi key, Termipug sẽ chặn và báo cho bạn.</p>
+  <h1>{t('Known Hosts')}</h1>
+  <p class="lead intro">{t('Dấu vân tay của các VPS bạn đã tin. Nếu một VPS đổi key, Termipug sẽ chặn và báo cho bạn.')}</p>
   <p class="err" role="alert">{error}</p>
   {#if rows && rows.length}
     <div class="scroll">
@@ -31,10 +32,10 @@
         <thead>
           <tr>
             <th scope="col" style:width="24%">VPS</th>
-            <th scope="col" style:width="12%">Loại key</th>
+            <th scope="col" style:width="12%">{t('Loại key')}</th>
             <th scope="col" style:width="40%">Fingerprint</th>
-            <th scope="col" style:width="14%">Tin từ</th>
-            <th scope="col" style:width="10%"><span class="sr-only">Thao tác</span></th>
+            <th scope="col" style:width="14%">{t('Tin từ')}</th>
+            <th scope="col" style:width="10%"><span class="sr-only">{t('Thao tác')}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -44,23 +45,23 @@
               <td>{keyTypeName(r.type)}</td>
               <td class="mono fp">{r.fingerprint}</td>
               <td class="muted">{fmtDate(r.addedAt)}</td>
-              <td><button class="ghost warn del" type="button" aria-label="Xóa key của {r.hostName || r.addr}" onclick={() => (del = r)}>Xóa</button></td>
+              <td><button class="ghost warn del" type="button" aria-label={t('Xóa key của {0}', r.hostName || r.addr)} onclick={() => (del = r)}>{t('Xóa')}</button></td>
             </tr>
           {/each}
         </tbody>
       </table>
     </div>
   {:else if rows}
-    <div class="empty"><strong>Chưa tin VPS nào</strong><span>Lần đầu kết nối một VPS, Termipug hỏi bạn và ghi dấu vân tay vào đây.</span></div>
+    <div class="empty"><strong>{t('Chưa tin VPS nào')}</strong><span>{t('Lần đầu kết nối một VPS, Termipug hỏi bạn và ghi dấu vân tay vào đây.')}</span></div>
   {/if}
 </main>
 
 {#if del}
   {@const r = del}
   <Confirm
-    title="Xóa key của {r.hostName || r.addr}?"
-    text="Lần kết nối sau, Termipug sẽ hỏi lại như lần đầu."
-    action="Xóa"
+    title={t('Xóa key của {0}?', r.hostName || r.addr)}
+    text={t('Lần kết nối sau, Termipug sẽ hỏi lại như lần đầu.')}
+    action={t('Xóa')}
     run={async () => {
       await api.DeleteKnownHost(r.id);
       await load();

@@ -223,7 +223,7 @@ func TestBackgroundFlushWhileOpen(t *testing.T) {
 	waitFor(t, "timed flush", func() bool { return fileSize(t, path) > before })
 
 	e, _ := find(list(t, l), r.ID())
-	if e.End != 0 || e.Result != ResultRunning {
+	if e.End != 0 || e.Result != ResultRunning() {
 		t.Fatalf("open entry shown as %+v", e)
 	}
 	if text, err := l.Read(r.ID()); err != nil || text != "đang chạy" {
@@ -287,10 +287,10 @@ func TestOutputCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(text, truncatedNote) || !strings.HasSuffix(text, capNote) {
+	if !strings.HasPrefix(text, truncatedNote()) || !strings.HasSuffix(text, capNote()) {
 		t.Fatalf("notes missing: %q ... %q", text[:100], text[len(text)-100:])
 	}
-	if len(text) > readCap+len(truncatedNote)+1 || !utf8.ValidString(text) {
+	if len(text) > readCap+len(truncatedNote())+1 || !utf8.ValidString(text) {
 		t.Fatalf("bad text: %d bytes, valid=%v", len(text), utf8.ValidString(text))
 	}
 }
@@ -314,7 +314,7 @@ func TestTornLastRecord(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: entry not listed", name)
 		}
-		if got.Result != ResultInterrupted || got.OK || got.End != 1_000_000+3000 {
+		if got.Result != ResultInterrupted() || got.OK || got.End != 1_000_000+3000 {
 			t.Fatalf("%s: got %+v", name, got)
 		}
 		text, err := l.Read(e.id)
@@ -326,7 +326,7 @@ func TestTornLastRecord(t *testing.T) {
 	// Header only: listed as interrupted at its start time.
 	h := buildRaw(t, l, 5_000_000, nil, false)
 	h.write(t, l, nil)
-	if got, _ := find(list(t, l), h.id); got.Result != ResultInterrupted || got.End != 5_000_000 {
+	if got, _ := find(list(t, l), h.id); got.Result != ResultInterrupted() || got.End != 5_000_000 {
 		t.Fatalf("header only: %+v", got)
 	}
 }
@@ -348,7 +348,7 @@ func TestCrashOfRunningApp(t *testing.T) {
 
 	l2 := openLog(t, dir, key(1))
 	e, ok := find(list(t, l2), r.ID())
-	if !ok || e.Result != ResultInterrupted || e.End < e.Start {
+	if !ok || e.Result != ResultInterrupted() || e.End < e.Start {
 		t.Fatalf("got %+v", e)
 	}
 	if text, _ := l2.Read(r.ID()); text != "trước khi tắt" {
@@ -675,7 +675,7 @@ func TestCloseEndsRecorders(t *testing.T) {
 	l2 := openLog(t, dir, key(1))
 	for _, id := range []string{r1.ID(), r2.ID()} {
 		e, ok := find(list(t, l2), id)
-		if !ok || e.Result != ResultAppClosed || e.OK || e.End == 0 {
+		if !ok || e.Result != ResultAppClosed() || e.OK || e.End == 0 {
 			t.Fatalf("got %+v", e)
 		}
 	}

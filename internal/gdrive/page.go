@@ -5,10 +5,12 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"termipug/internal/i18n"
 )
 
 const pageHTML = `<!DOCTYPE html>
-<html lang="vi"><head><meta charset="utf-8">
+<html lang="{{lang}}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{title}} - Termipug</title>
 <style>
@@ -33,6 +35,7 @@ func writePage(w http.ResponseWriter, status int, title, text string) {
 	h.Set("Connection", "close")
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, strings.NewReplacer(
+		"{{lang}}", i18n.Lang(),
 		"{{title}}", html.EscapeString(title),
 		"{{text}}", html.EscapeString(text),
 	).Replace(pageHTML))

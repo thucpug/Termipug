@@ -4,6 +4,8 @@
   import TitleBar from './components/TitleBar.svelte';
   import Toast from './components/Toast.svelte';
   import { errText, initBackend } from './lib/api';
+  import { t } from './lib/i18n.svelte';
+  import { listenDrops } from './lib/drop.svelte';
   import { lazy } from './lib/lazy';
   import { app, closePanel, markReady, start, switchTab, switchToIndex } from './lib/state.svelte';
   import Hosts from './views/Hosts.svelte';
@@ -22,6 +24,7 @@
   onMount(() => {
     initBackend()
       .then(async (b) => {
+        listenDrops();
         await start();
         if (b.mock) (await import('./lib/mock')).applyScenario();
       })
@@ -65,7 +68,7 @@
 <div class="app">
   <TitleBar simple={app.phase !== 'open'} />
   {#if fatal}
-    <main class="fatal"><p class="err" role="alert">Không khởi động được: {fatal}</p></main>
+    <main class="fatal"><p class="err" role="alert">{t('Không khởi động được: {0}', fatal)}</p></main>
   {:else if app.phase === 'open'}
     <div class="body">
       <div class="hostsarea" class:hidden={app.active !== 'hosts'}>

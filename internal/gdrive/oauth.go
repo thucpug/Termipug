@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"termipug/internal/i18n"
 )
 
 const scopeDriveFile = "https://www.googleapis.com/auth/drive.file"
@@ -55,7 +57,7 @@ func (c *Client) Login(ctx context.Context, openURL func(string)) error {
 			return err
 		}
 		if t.RefreshToken == "" {
-			return errors.New("Google không trả về phiên đăng nhập lâu dài. Hãy thử đăng nhập lại.")
+			return errors.New(i18n.T("Google không trả về phiên đăng nhập lâu dài. Hãy thử đăng nhập lại."))
 		}
 		email, err := c.fetchEmail(ctx, t.AccessToken)
 		if err != nil {
@@ -104,7 +106,7 @@ func (c *Client) PickFile(ctx context.Context, openURL func(string), fileID stri
 		ids := strings.FieldsFunc(q.Get("picked_file_ids"), func(r rune) bool { return r == ',' || r == ' ' })
 		switch {
 		case len(ids) == 0:
-			return errors.New("Bạn chưa chọn file nào. Hãy thử lại và chọn file được chia sẻ.")
+			return errors.New(i18n.T("Bạn chưa chọn file nào. Hãy thử lại và chọn file được chia sẻ."))
 		case fileID == "":
 			pickedID = ids[0]
 		case slices.Contains(ids, fileID):
@@ -126,7 +128,7 @@ func (c *Client) PickFile(ctx context.Context, openURL func(string), fileID stri
 			return err
 		}
 		if !strings.EqualFold(email, account.Email) {
-			return withKind(ErrWrongAccount, "Bạn vừa chọn file bằng tài khoản %s, nhưng Termipug đang đăng nhập %s. Hãy thử lại và chọn đúng tài khoản %[2]s.", email, account.Email)
+			return withKind(ErrWrongAccount, i18n.Error("Bạn vừa chọn file bằng tài khoản %s, nhưng Termipug đang đăng nhập %s. Hãy thử lại và chọn đúng tài khoản %[2]s.", email, account.Email))
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -162,7 +164,7 @@ func (c *Client) Logout(ctx context.Context) error {
 		_, _ = c.send(ctx, formRequest(c.ep.revoke, url.Values{"token": {old.RefreshToken}}), "")
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return errors.New("Không xóa được phiên đăng nhập Google trên máy. Hãy đóng các chương trình đang giữ file rồi thử lại.")
+		return errors.New(i18n.T("Không xóa được phiên đăng nhập Google trên máy. Hãy đóng các chương trình đang giữ file rồi thử lại."))
 	}
 	return nil
 }
@@ -234,18 +236,18 @@ func parseToken(res *response) (tokenReply, error) {
 	if res.status != http.StatusOK {
 		switch reason := oauthReason(res.body); reason {
 		case "invalid_grant":
-			return t, errors.New("Google không chấp nhận lượt đăng nhập này. Hãy thử lại.")
+			return t, errors.New(i18n.T("Google không chấp nhận lượt đăng nhập này. Hãy thử lại."))
 		case "invalid_client", "deleted_client":
-			return t, errors.New("Google từ chối OAuth client của Termipug, có thể nó đã bị xóa. Hãy kiểm tra trong Google Cloud Console.")
+			return t, errors.New(i18n.T("Google từ chối OAuth client của Termipug, có thể nó đã bị xóa. Hãy kiểm tra trong Google Cloud Console."))
 		default:
-			return t, withKind(nil, "Google từ chối đăng nhập (mã %d %s).", res.status, reason)
+			return t, withKind(nil, i18n.Error("Google từ chối đăng nhập (mã %d %s).", res.status, reason))
 		}
 	}
 	if json.Unmarshal(res.body, &t) != nil || t.AccessToken == "" {
-		return tokenReply{}, errors.New("Google trả lời không đúng dạng. Hãy thử lại.")
+		return tokenReply{}, errors.New(i18n.T("Google trả lời không đúng dạng. Hãy thử lại."))
 	}
 	if t.Scope != "" && !slices.Contains(strings.Fields(t.Scope), scopeDriveFile) {
-		return tokenReply{}, errors.New("Termipug chưa được cấp quyền dùng Google Drive. Hãy thử lại và cho phép truy cập.")
+		return tokenReply{}, errors.New(i18n.T("Termipug chưa được cấp quyền dùng Google Drive. Hãy thử lại và cho phép truy cập."))
 	}
 	return t, nil
 }
@@ -265,7 +267,7 @@ func (c *Client) fetchEmail(ctx context.Context, access string) (string, error) 
 		} `json:"user"`
 	}
 	if json.Unmarshal(res.body, &about) != nil || about.User.EmailAddress == "" {
-		return "", errors.New("Không đọc được email của tài khoản Google. Hãy thử lại.")
+		return "", errors.New(i18n.T("Không đọc được email của tài khoản Google. Hãy thử lại."))
 	}
 	return about.User.EmailAddress, nil
 }
@@ -283,7 +285,7 @@ func (c *Client) browse(ctx context.Context, openURL func(string), extra url.Val
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return errors.New("Không mở được cổng trên máy để nhận kết quả từ trình duyệt. Hãy kiểm tra tường lửa hoặc phần mềm diệt virus.")
+		return errors.New(i18n.T("Không mở được cổng trên máy để nhận kết quả từ trình duyệt. Hãy kiểm tra tường lửa hoặc phần mềm diệt virus."))
 	}
 	state, verifier := randomToken(), randomToken()
 	cb := &callback{host: ln.Addr().String(), state: state, query: make(chan url.Values, 1), done: make(chan struct{})}
@@ -333,19 +335,19 @@ func (c *Client) browse(ctx context.Context, openURL func(string), extra url.Val
 	case <-ctx.Done():
 		return cancelled(ctx.Err())
 	case <-limit.C:
-		return withKind(context.DeadlineExceeded, "Đã chờ trình duyệt quá lâu nên lượt đăng nhập bị hủy. Hãy thử lại.")
+		return withKind(context.DeadlineExceeded, i18n.Error("Đã chờ trình duyệt quá lâu nên lượt đăng nhập bị hủy. Hãy thử lại."))
 	}
 
 	if e := got.Get("error"); e != "" {
 		if e == "access_denied" {
-			return errors.New("Bạn đã từ chối hoặc đóng trang cấp quyền của Google. Hãy thử lại và bấm cho phép.")
+			return errors.New(i18n.T("Bạn đã từ chối hoặc đóng trang cấp quyền của Google. Hãy thử lại và bấm cho phép."))
 		}
-		return withKind(nil, "Google không cho đăng nhập (%s). Hãy thử lại.", safeWord(e))
+		return withKind(nil, i18n.Error("Google không cho đăng nhập (%s). Hãy thử lại.", safeWord(e)))
 	}
 	err = finish(got, func() (tokenReply, error) {
 		code := got.Get("code")
 		if code == "" {
-			return tokenReply{}, errors.New("Google trả lời không đúng dạng. Hãy thử lại.")
+			return tokenReply{}, errors.New(i18n.T("Google trả lời không đúng dạng. Hãy thử lại."))
 		}
 		res, err := c.send(ctx, formRequest(c.ep.token, url.Values{
 			"grant_type":    {"authorization_code"},
@@ -366,7 +368,7 @@ func (c *Client) browse(ctx context.Context, openURL func(string), extra url.Val
 	return err
 }
 
-func cancelled(err error) error { return withKind(err, "Đã hủy đăng nhập Google.") }
+func cancelled(err error) error { return withKind(err, i18n.Error("Đã hủy đăng nhập Google.")) }
 
 func randomToken() string {
 	b := make([]byte, 32)
@@ -393,11 +395,11 @@ func (cb *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if r.Method != http.MethodGet || r.Host != cb.host ||
 		subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(cb.state)) != 1 {
-		writePage(w, http.StatusBadRequest, "Yêu cầu không hợp lệ", "Trang này không thuộc lượt đăng nhập đang chờ. Hãy quay lại Termipug và thử lại.")
+		writePage(w, http.StatusBadRequest, i18n.T("Yêu cầu không hợp lệ"), i18n.T("Trang này không thuộc lượt đăng nhập đang chờ. Hãy quay lại Termipug và thử lại."))
 		return
 	}
 	if !cb.claimed.CompareAndSwap(false, true) {
-		writePage(w, http.StatusConflict, "Đã xử lý xong", "Lượt này đã được dùng. Bạn có thể đóng tab và quay lại Termipug.")
+		writePage(w, http.StatusConflict, i18n.T("Đã xử lý xong"), i18n.T("Lượt này đã được dùng. Bạn có thể đóng tab và quay lại Termipug."))
 		return
 	}
 	cb.query <- q
@@ -407,8 +409,8 @@ func (cb *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cb.result != nil {
-		writePage(w, http.StatusOK, "Chưa xong", cb.result.Error())
+		writePage(w, http.StatusOK, i18n.T("Chưa xong"), cb.result.Error())
 		return
 	}
-	writePage(w, http.StatusOK, "Đã kết nối Google", "Bạn có thể đóng tab này và quay lại Termipug.")
+	writePage(w, http.StatusOK, i18n.T("Đã kết nối Google"), i18n.T("Bạn có thể đóng tab này và quay lại Termipug."))
 }

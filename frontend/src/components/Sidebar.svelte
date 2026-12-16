@@ -1,28 +1,29 @@
 <script lang="ts">
   import { copyText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { app, go, toast, type View } from '../lib/state.svelte';
   import { fmtMonth, keyTypeName, shortFp } from '../lib/text';
   import Icon from './Icon.svelte';
 
-  const NAV: { view: View; label: string; icon: string }[] = [
-    { view: 'hosts', label: 'Hosts', icon: 'hosts' },
-    { view: 'keys', label: 'SSH Key', icon: 'key' },
-    { view: 'known', label: 'Known Hosts', icon: 'shield' },
-    { view: 'logs', label: 'Logs', icon: 'clock' },
-    { view: 'settings', label: 'Cài đặt', icon: 'sliders' },
-  ];
+  const NAV: { view: View; label: string; icon: string }[] = $derived([
+    { view: 'hosts', label: t('Hosts'), icon: 'hosts' },
+    { view: 'keys', label: t('SSH Key'), icon: 'key' },
+    { view: 'known', label: t('Known Hosts'), icon: 'shield' },
+    { view: 'logs', label: t('Logs'), icon: 'clock' },
+    { view: 'settings', label: t('Cài đặt'), icon: 'sliders' },
+  ]);
 
   const mk = $derived(app.machineKey);
 
   async function copyFp() {
     if (!mk) return;
     await copyText(mk.sha256);
-    toast('Đã copy fingerprint.');
+    toast(() => t('Đã copy fingerprint.'));
   }
 </script>
 
 <aside>
-  <nav aria-label="Menu chính">
+  <nav aria-label={t('Menu chính')}>
     {#each NAV as n (n.view)}
       {@const on = app.view === n.view}
       <button class="nav" class:on type="button" aria-current={on ? 'page' : undefined} onclick={() => go(n.view)}>
@@ -32,18 +33,18 @@
   </nav>
 
   {#if mk}
-  <section aria-label="Key của máy này" class="mk">
+  <section aria-label={t('Key của máy này')} class="mk">
     {#if mk.exists}
       <div class="mk-head">
-        <span class="mk-title">Key máy này</span>
-        <button class="ghost cp" type="button" aria-label="Copy fingerprint" onclick={copyFp}><Icon name="copy" size={15} /></button>
+        <span class="mk-title">{t('Key máy này')}</span>
+        <button class="ghost cp" type="button" aria-label={t('Copy fingerprint')} onclick={copyFp}><Icon name="copy" size={15} /></button>
       </div>
       <div class="fp mono">{shortFp(mk.sha256)}</div>
-      <div class="meta">{keyTypeName(mk.type)}{mk.createdAt ? `, tạo ${fmtMonth(mk.createdAt)}` : ''}</div>
+      <div class="meta">{mk.createdAt ? t('{0}, tạo {1}', keyTypeName(mk.type), fmtMonth(mk.createdAt)) : keyTypeName(mk.type)}</div>
     {:else}
-      <span class="mk-title">Key máy này</span>
-      <span class="none">Máy này chưa có key.</span>
-      <button class="linkbtn mklink" type="button" onclick={() => go('keys')}>Tạo key</button>
+      <span class="mk-title">{t('Key máy này')}</span>
+      <span class="none">{t('Máy này chưa có key.')}</span>
+      <button class="linkbtn mklink" type="button" onclick={() => go('keys')}>{t('Tạo key')}</button>
     {/if}
   </section>
   {/if}

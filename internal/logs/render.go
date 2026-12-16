@@ -4,15 +4,21 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"termipug/internal/i18n"
 )
 
 // Limits of the text returned by Read.
 var readCap = 2 << 20
 
-const (
-	altScreenNote = "[màn hình toàn cục: vim/htop... nội dung không được ghi lại]"
-	truncatedNote = "[Chỉ hiển thị 2 MiB cuối của nhật ký, phần trước đã được lược bớt.]"
-)
+// Notes added by Read, in the current language.
+func altScreenNote() string {
+	return i18n.T("[màn hình toàn cục: vim/htop... nội dung không được ghi lại]")
+}
+
+func truncatedNote() string {
+	return i18n.T("[Chỉ hiển thị 2 MiB cuối của nhật ký, phần trước đã được lược bớt.]")
+}
 
 type parseState int
 
@@ -201,7 +207,7 @@ func (t *textRenderer) setAlt(on bool) {
 	}
 	if on {
 		t.commitIfAny()
-		t.addLine(altScreenNote)
+		t.addLine(altScreenNote())
 	}
 	t.alt = on
 	t.line, t.col = t.line[:0], 0
@@ -277,5 +283,5 @@ func (t *textRenderer) String() string {
 		}
 		out = out[cut:]
 	}
-	return truncatedNote + "\n" + out
+	return truncatedNote() + "\n" + out
 }

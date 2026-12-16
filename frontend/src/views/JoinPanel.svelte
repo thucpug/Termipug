@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import { api, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { app, closePanel, loadList, toast } from '../lib/state.svelte';
 
   let code = $state('');
@@ -10,6 +11,8 @@
   let codeErr = $state('');
 
   const loggedIn = $derived(app.sync.state !== 'off' && !!app.sync.email);
+  // The file name in bold inside the translated sentence.
+  const pickHint = $derived(t('Trình duyệt sẽ mở. Chọn file {0} mà người kia chia sẻ rồi quay lại đây.', '\u0001').split('\u0001'));
 
   async function login() {
     googleBusy = true;
@@ -24,7 +27,7 @@
   }
 
   function checkCode(): boolean {
-    codeErr = code.trim() ? '' : 'Dán mã bạn nhận được, dạng TPUG1-…';
+    codeErr = code.trim() ? '' : t('Dán mã bạn nhận được, dạng TPUG1-…');
     return !codeErr;
   }
 
@@ -40,7 +43,7 @@
       const g = app.groups.find((x) => !before.has(x.id));
       closePanel();
       if (g) app.group = g.id;
-      toast(g ? `Đã thêm nhóm ${g.name}.` : 'Đã nhận chia sẻ.');
+      toast(() => (g ? t('Đã thêm nhóm {0}.', g.name) : t('Đã nhận chia sẻ.')));
     } catch (e) {
       error = errText(e);
     } finally {
@@ -51,28 +54,28 @@
 
 <section class="panel" aria-labelledby="jn-title">
   <div class="panel-head">
-    <h1 id="jn-title">Nhận chia sẻ</h1>
-    <button class="ghost icon-btn" type="button" aria-label="Đóng" onclick={closePanel}><Icon name="close" size={17} /></button>
+    <h1 id="jn-title">{t('Nhận chia sẻ')}</h1>
+    <button class="ghost icon-btn" type="button" aria-label={t('Đóng')} onclick={closePanel}><Icon name="close" size={17} /></button>
   </div>
-  <p class="lead">Làm một lần. Sau đó danh sách tự cập nhật khi người chia sẻ thay đổi.</p>
+  <p class="lead">{t('Làm một lần. Sau đó danh sách tự cập nhật khi người chia sẻ thay đổi.')}</p>
 
   <ol class="steps">
     <li>
       {#if loggedIn}
-        <span class="num done"><Icon name="check" size={15} stroke="#0F1E24" width={2.6} /><span class="sr-only">Xong</span></span>
+        <span class="num done"><Icon name="check" size={15} stroke="#0F1E24" width={2.6} /><span class="sr-only">{t('Xong')}</span></span>
       {:else}
         <span class="num">1</span>
       {/if}
       <div class="body">
-        <strong>Đăng nhập Google</strong>
+        <strong>{t('Đăng nhập Google')}</strong>
         {#if loggedIn}
           <span class="muted">{app.sync.email}</span>
         {:else}
           <div class="btns">
             <button class="btn primary" type="button" onclick={login} disabled={googleBusy}>
-              {#if googleBusy}<span class="spin"></span>Đang chờ trình duyệt…{:else}Đăng nhập Google{/if}
+              {#if googleBusy}<span class="spin"></span>{t('Đang chờ trình duyệt…')}{:else}{t('Đăng nhập Google')}{/if}
             </button>
-            {#if googleBusy}<button class="ghost cancel" type="button" onclick={() => api.CancelGoogle()}>Hủy</button>{/if}
+            {#if googleBusy}<button class="ghost cancel" type="button" onclick={() => api.CancelGoogle()}>{t('Hủy')}</button>{/if}
           </div>
         {/if}
       </div>
@@ -80,9 +83,9 @@
     <li>
       <span class="num">2</span>
       <div class="body">
-        <strong>Dán mã chia sẻ</strong>
+        <strong>{t('Dán mã chia sẻ')}</strong>
         <div class="field wide">
-          <label for="jc">Mã bạn nhận qua Zalo hoặc Telegram</label>
+          <label for="jc">{t('Mã bạn nhận qua Zalo hoặc Telegram')}</label>
           <input id="jc" class="input mono" bind:value={code} placeholder="TPUG1-…" autocomplete="off" spellcheck="false" disabled={joining} aria-invalid={!!codeErr} aria-describedby="jc-err" oninput={() => (codeErr = '')} />
           {#if codeErr}<span class="err" id="jc-err">{codeErr}</span>{/if}
         </div>
@@ -91,15 +94,15 @@
     <li>
       <span class="num">3</span>
       <div class="body">
-        <strong>Chọn file trên Google</strong>
-        <span class="muted">Trình duyệt sẽ mở. Chọn file <strong class="hl">Termipug - …</strong> mà người kia chia sẻ rồi quay lại đây.</span>
+        <strong>{t('Chọn file trên Google')}</strong>
+        <span class="muted">{pickHint[0]}<strong class="hl">Termipug - …</strong>{pickHint[1]}</span>
         <div class="btns">
           <button class="btn primary" type="button" onclick={() => join(false)} disabled={!loggedIn || joining}>
-            {#if joining}<span class="spin"></span>Đang chờ trình duyệt…{:else}Mở Google{/if}
+            {#if joining}<span class="spin"></span>{t('Đang chờ trình duyệt…')}{:else}{t('Mở Google')}{/if}
           </button>
-          {#if joining}<button class="ghost cancel" type="button" onclick={() => api.CancelGoogle()}>Hủy</button>{/if}
+          {#if joining}<button class="ghost cancel" type="button" onclick={() => api.CancelGoogle()}>{t('Hủy')}</button>{/if}
         </div>
-        <button class="linkbtn small" type="button" onclick={() => join(true)} disabled={joining}>Đã tải file về máy? Chọn file</button>
+        <button class="linkbtn small" type="button" onclick={() => join(true)} disabled={joining}>{t('Đã tải file về máy? Chọn file')}</button>
       </div>
     </li>
   </ol>

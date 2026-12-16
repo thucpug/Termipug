@@ -1,16 +1,22 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import { api, copyText, errText } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { toast } from '../lib/state.svelte';
   import { fmtWhen } from '../lib/text';
   import type { LogView } from '../lib/types';
 
-  const FILTERS = ['Tất cả', 'Kết nối', 'Lỗi', 'Đồng bộ và chia sẻ'] as const;
-  type Filter = (typeof FILTERS)[number];
+  type Filter = 'all' | 'session' | 'error' | 'sync';
+  const FILTERS = (): { id: Filter; label: string }[] => [
+    { id: 'all', label: t('Tất cả') },
+    { id: 'session', label: t('Phiên kết nối') },
+    { id: 'error', label: t('Lỗi') },
+    { id: 'sync', label: t('Đồng bộ và chia sẻ') },
+  ];
 
   let all = $state<LogView[] | null>(null);
   let error = $state('');
-  let filter = $state<Filter>('Tất cả');
+  let filter = $state<Filter>('all');
   let selId = $state('');
   let text = $state('');
   let textErr = $state('');
@@ -19,9 +25,9 @@
 
   const rows = $derived(
     (all ?? []).filter((r) => {
-      if (filter === 'Kết nối') return r.kind === 'session';
-      if (filter === 'Lỗi') return !r.ok;
-      if (filter === 'Đồng bộ và chia sẻ') return r.kind === 'sync' || r.kind === 'share';
+      if (filter === 'session') return r.kind === 'session';
+      if (filter === 'error') return !r.ok;
+      if (filter === 'sync') return r.kind === 'sync' || r.kind === 'share';
       return true;
     }),
   );
@@ -48,8 +54,8 @@
     }
     loadingText = true;
     try {
-      const t = await api.ReadLog(r.id);
-      if (my === seq) text = t;
+      const out = await api.ReadLog(r.id);
+      if (my === seq) text = out;
     } catch (e) {
       if (my === seq) {
         text = '';
@@ -74,16 +80,16 @@
 
   async function copy() {
     await copyText(text || sel?.result || '');
-    toast('Đã copy nội dung.');
+    toast(() => t('Đã copy nội dung.'));
   }
 </script>
 
 <div class="wrap">
   <main class="lmain">
-    <h1>Logs</h1>
-    <div class="chips" role="group" aria-label="Lọc logs">
-      {#each FILTERS as f (f)}
-        <button class="chip" type="button" aria-pressed={filter === f} onclick={() => (filter = f)}>{f}</button>
+    <h1>{t('Logs')}</h1>
+    <div class="chips" role="group" aria-label={t('Lọc logs')}>
+      {#each FILTERS() as f (f.id)}
+        <button class="chip" type="button" aria-pressed={filter === f.id} onclick={() => (filter = f.id)}>{f.label}</button>
       {/each}
     </div>
     <p class="err" role="alert">{error}</p>
@@ -92,9 +98,9 @@
         <table class="tbl">
           <thead>
             <tr>
-              <th scope="col" style:width="25%">Lúc</th>
-              <th scope="col" style:width="38%">Việc</th>
-              <th scope="col" style:width="37%">Kết quả</th>
+              <th scope="col" style:width="25%">{t('Lúc')}</th>
+              <th scope="col" style:width="38%">{t('Việc')}</th>
+              <th scope="col" style:width="37%">{t('Kết quả')}</th>
             </tr>
           </thead>
           <tbody>
@@ -109,18 +115,18 @@
         </table>
       </div>
     {:else if all}
-      <div class="empty"><strong>{all.length ? 'Không có mục nào' : 'Chưa có log nào'}</strong><span>Mỗi lần kết nối, đồng bộ hay chia sẻ sẽ được ghi ở đây.</span></div>
+      <div class="empty"><strong>{all.length ? t('Không có mục nào') : t('Chưa có log nào')}</strong><span>{t('Mỗi lần kết nối, đồng bộ hay chia sẻ sẽ được ghi ở đây.')}</span></div>
     {/if}
   </main>
 
   {#if sel}
-    <section class="detail" aria-label="Nội dung đã chọn">
+    <section class="detail" aria-label={t('Nội dung đã chọn')}>
       <h2>{sel.title}</h2>
       <span class="meta">{fmtWhen(sel.start)}, {sel.result}{sel.target ? ` · ${sel.target}` : ''}</span>
-      <pre class="mono" aria-busy={loadingText}>{#if textErr}{textErr}{:else if sel.hasOutput}{text}{:else}Không ghi nội dung cho mục này.{/if}</pre>
+      <pre class="mono" aria-busy={loadingText}>{#if textErr}{textErr}{:else if sel.hasOutput}{text}{:else}{t('Không ghi nội dung cho mục này.')}{/if}</pre>
       <div class="btns">
-        <button class="btn" type="button" onclick={copy} disabled={!sel.hasOutput || !text}><Icon name="copy" size={16} />Copy</button>
-        <button class="btn" type="button" onclick={exportLog} disabled={!sel.hasOutput || exporting}>Lưu thành file</button>
+        <button class="btn" type="button" onclick={copy} disabled={!sel.hasOutput || !text}><Icon name="copy" size={16} />{t('Copy')}</button>
+        <button class="btn" type="button" onclick={exportLog} disabled={!sel.hasOutput || exporting}>{t('Lưu thành file')}</button>
       </div>
     </section>
   {/if}

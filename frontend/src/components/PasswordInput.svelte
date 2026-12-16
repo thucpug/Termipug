@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import Icon from './Icon.svelte';
 
   // A password field with a reveal button. onreveal, when given, runs before the
@@ -72,7 +73,7 @@
     type="button"
     onclick={toggle}
     disabled={busy || disabled}
-    aria-label={shown ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+    aria-label={shown ? t('Ẩn mật khẩu') : t('Hiện mật khẩu')}
     aria-pressed={shown}
     aria-controls={id}
   >
