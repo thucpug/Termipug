@@ -46,7 +46,7 @@ type kind[T any] struct {
 var (
 	hosts = kind[model.Host]{
 		func(r *model.Host) *model.Meta { return &r.Meta },
-		func(r *model.Host) { r.Password, r.Note = "", "" }, // people write secrets in notes too
+		func(r *model.Host) { r.Password, r.PrevPassword, r.Note = "", "", "" }, // people write secrets in notes too
 	}
 	groups = kind[model.Group]{
 		func(r *model.Group) *model.Meta { return &r.Meta },
@@ -62,7 +62,7 @@ var (
 	}
 	shares = kind[model.Share]{
 		func(r *model.Share) *model.Meta { return &r.Meta },
-		func(r *model.Share) { r.Key = nil },
+		func(r *model.Share) { r.Key, r.OldKey, r.Picks = nil, nil, nil },
 	}
 	inboxes = kind[model.Inbox]{
 		func(r *model.Inbox) *model.Meta { return &r.Meta },
@@ -191,6 +191,7 @@ func cloneData(d *model.Data) *model.Data {
 	for i := range c.Shares {
 		s := &c.Shares[i]
 		s.Key, s.Recipients = bytes.Clone(s.Key), slices.Clone(s.Recipients)
+		s.OldKey, s.Picks = bytes.Clone(s.OldKey), slices.Clone(s.Picks)
 	}
 	c.Inboxes = slices.Clone(d.Inboxes)
 	for i := range c.Inboxes {

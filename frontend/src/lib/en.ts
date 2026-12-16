@@ -20,12 +20,19 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
 
   // GroupDialog.svelte
   'Nhóm {0}': 'Group {0}',
-  '{0} chia sẻ nhóm này cho bạn, chỉ xem và kết nối.': '{0} shared this group with you. You can view and connect.',
-  'Một người chia sẻ nhóm này cho bạn, chỉ xem và kết nối.': 'Someone shared this group with you. You can view and connect.',
+  '{0} chia sẻ nhóm này cho bạn với quyền Sửa: bạn kết nối, thêm host và sửa host trong nhóm được, cả nhóm cùng thấy.':
+    '{0} shared this group with you with the Edit role: you can connect, add hosts and edit them, and everyone in the group sees it.',
+  'Một người chia sẻ nhóm này cho bạn với quyền Sửa: bạn kết nối, thêm host và sửa host trong nhóm được, cả nhóm cùng thấy.':
+    'Someone shared this group with you with the Edit role: you can connect, add hosts and edit them, and everyone in the group sees it.',
+  '{0} chia sẻ nhóm này cho bạn với quyền Xem: bạn kết nối và dùng lệnh lưu sẵn được.':
+    '{0} shared this group with you with the View role: you can connect and use its saved commands.',
+  'Một người chia sẻ nhóm này cho bạn với quyền Xem: bạn kết nối và dùng lệnh lưu sẵn được.':
+    'Someone shared this group with you with the View role: you can connect and use its saved commands.',
   'Rời nhóm': 'Leave group',
   'Tên nhóm': 'Group name',
   'Lưu tên': 'Save name',
-  'Đang chia sẻ với {0}, chỉ xem và kết nối.': 'Shared with {0}. They can view and connect.',
+  'Đang chia sẻ với {0}. Bấm Quản lý chia sẻ để đổi quyền Xem hoặc Sửa và chọn VPS được chia sẻ.':
+    'Shared with {0}. Choose Manage sharing to switch between View and Edit and to pick the shared VPS.',
   'Nhóm này chỉ mình bạn thấy.': 'Only you can see this group.',
   'Quản lý chia sẻ': 'Manage sharing',
   'Chia sẻ nhóm': 'Share group',
@@ -168,6 +175,22 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được.':
     "The host is removed from the list, along with its saved password. This can't be undone.",
   'Xóa host': 'Delete host',
+  '{0} sửa lúc {1}': '{0} edited it {1}', // email, time from fmtSyncTime
+  'Cả nhóm {0} sẽ thấy host này và mật khẩu của nó.': 'Everyone in group {0} will see this host and its password.',
+  'Dùng lại mật khẩu trước': 'Use the previous password',
+  'Key đang dùng': 'Current key',
+  'Xóa khỏi nhóm': 'Remove from group',
+  'Xóa {0} khỏi nhóm {1}?': 'Remove {0} from group {1}?',
+  'Mọi người trong nhóm {0} sẽ mất host này, kể cả mật khẩu đã lưu. Không hoàn tác được.':
+    "Everyone in group {0} loses this host, along with its saved password. This can't be undone.",
+  'Dùng lại mật khẩu trước của {0}?': 'Use the previous password of {0}?',
+  'Host này quay về mật khẩu đã lưu trước lần đổi gần nhất. Mọi người trong nhóm cũng dùng mật khẩu đó.':
+    'The host goes back to the password it had before the last change. Everyone in the group uses that password too.',
+  'Đã dùng lại mật khẩu trước của {0}.': 'Restored the previous password of {0}.',
+  'Đã lưu {0}, nhưng người nhận nhóm {1} chưa thấy host này cho tới khi bạn tích nó trong Chia sẻ.':
+    "Saved {0}, but the recipients of {1} won't see it until you check it under Share.",
+  'Đã thêm {0}, nhưng người nhận nhóm {1} chưa thấy host này cho tới khi bạn tích nó trong Chia sẻ.':
+    "Added {0}, but the recipients of {1} won't see it until you check it under Share.",
 
   // Hosts.svelte
   'Sửa': 'Edit',
@@ -185,8 +208,14 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
     "You'll no longer see the hosts {0} shared. To see them again, you'll need to enter the share code again.",
   'Bạn sẽ không còn thấy các host do người kia chia sẻ. Muốn xem lại phải nhập mã chia sẻ lần nữa.':
     "You'll no longer see the hosts shared with you. To see them again, you'll need to enter the share code again.",
-  '{0} chia sẻ cho bạn, chỉ xem và kết nối': 'Shared with you by {0}, view and connect only',
-  'Một người chia sẻ cho bạn, chỉ xem và kết nối': 'Shared with you, view and connect only',
+  '{0} chia sẻ cho bạn, quyền Sửa: thêm và sửa host được': 'Shared with you by {0}. Edit: you can add and edit hosts',
+  'Được chia sẻ cho bạn, quyền Sửa: thêm và sửa host được': 'Shared with you. Edit: you can add and edit hosts',
+  '{0} chia sẻ cho bạn, quyền Xem: kết nối được': 'Shared with you by {0}. View: you can connect',
+  'Được chia sẻ cho bạn, quyền Xem: kết nối được': 'Shared with you. View: you can connect',
+  'Sửa hoặc xóa {0}': 'Edit or delete {0}',
+  '{0} VPS trong nhóm này chưa chia sẻ.': (n) => plural(n, "1 VPS in this group isn't shared yet.", `${n} VPS in this group aren't shared yet.`),
+  'Chọn VPS chia sẻ': 'Choose what to share',
+  'Bấm Thêm host để thêm VPS cho cả nhóm.': 'Choose Add host to add a VPS for the whole group.',
   'Đang chia sẻ với {0}': 'Shared with {0}',
   'Chưa có VPS nào': 'No VPS yet',
   'Thêm VPS đầu tiên, lần sau chỉ cần bấm vào là mở terminal.': 'Add your first VPS. After that, one click opens a terminal.',
@@ -220,8 +249,8 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Đã thêm nhóm {0}.': 'Added group {0}.',
   'Đã nhận chia sẻ.': 'Shared group added.',
   'Nhận chia sẻ': 'Join a shared group',
-  'Làm một lần. Sau đó danh sách tự cập nhật khi người chia sẻ thay đổi.':
-    'You only do this once. After that, the list updates itself when the owner changes it.',
+  'Làm một lần. Sau đó nhóm tự cập nhật khi có thay đổi. Nếu được quyền Sửa, bạn cũng thêm và sửa host trong nhóm được.':
+    'You only do this once. After that, the group updates itself when something changes. With the Edit role, you can also add and edit its hosts.',
   'Đăng nhập Google': 'Sign in with Google',
   'Đang chờ trình duyệt…': 'Waiting for the browser…',
   'Dán mã chia sẻ': 'Paste the share code',
@@ -321,13 +350,39 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Tạo mã': 'Create code',
 
   // SharePanel.svelte
-  '{0} đăng nhập bằng key cá nhân của bạn nên chưa được chia sẻ.': (names, n) =>
-    plural(n, `${names} logs in with your personal key, so it isn't shared.`, `${names} log in with your personal key, so they aren't shared.`),
   'Nhập Gmail của người nhận.': "Enter the recipient's Gmail address.",
   'Gmail chưa đúng dạng ten@gmail.com.': 'Enter a Gmail address like name@gmail.com.',
   'Đã copy mã chia sẻ.': 'Share code copied.',
   'Chia sẻ nhóm {0}': 'Share group {0}',
-  'Người nhận xem và kết nối được, không sửa được danh sách của bạn.': "Recipients can view and connect, but can't change your list.",
+  'Người nhận kết nối được tới các VPS bạn tích. Người có quyền Sửa còn thêm host vào nhóm và sửa host trong nhóm, ai trong nhóm cũng thấy.':
+    'Recipients can connect to the VPS you check. Those with the Edit role can also add hosts to the group and edit its hosts, and everyone in the group sees the changes.',
+  'Xem': 'View',
+  'Đây là Gmail của bạn.': "That's your own Gmail address.",
+  '{0} đã có trong danh sách chờ.': '{0} is already on the list.',
+  'Đã chia sẻ với {0} rồi.': 'Already shared with {0}.',
+  'Thêm Gmail khác': 'Add another Gmail address',
+  'Nhấn Enter để thêm, rồi nhập Gmail tiếp theo.': 'Press Enter to add it, then type the next one.',
+  'Chờ chia sẻ': 'Waiting to be shared',
+  'Bỏ {0}': 'Remove {0}',
+  'Chia sẻ với {0} người': (n) => plural(n, 'Share with 1 person', `Share with ${n} people`),
+  'Bỏ các Gmail chưa gửi?': 'Discard the addresses not sent yet?',
+  '{0} Gmail đang chờ chưa được chia sẻ. Đóng bảng này thì chúng bị bỏ.': (n) =>
+    plural(n, "1 address is waiting and hasn't been sent. Closing this panel discards it.", `${n} addresses are waiting and haven't been sent. Closing this panel discards them.`),
+  'Bỏ và đóng': 'Discard and close',
+  'Quyền của {0}': 'Role of {0}',
+  'Xem: kết nối và dùng lệnh lưu sẵn. Sửa: thêm host vào nhóm, đổi địa chỉ và mật khẩu cho cả nhóm.':
+    'View: connect and use saved commands. Edit: add hosts to the group and change addresses and passwords for everyone.',
+  'VPS được chia sẻ': 'Shared VPS',
+  'Đang lưu…': 'Saving…',
+  '{0}/{1} VPS': '{0}/{1} VPS',
+  'Cả người Xem và người Sửa đều đọc được mật khẩu của các VPS đã tích.':
+    'Everyone you share with, View or Edit, can read the passwords of the checked VPS.',
+  'Tìm VPS trong nhóm': 'Search VPS in this group',
+  'Chọn tất cả': 'Select all',
+  'do {0} thêm': 'added by {0}',
+  'Đăng nhập bằng key cá nhân của bạn nên không chia sẻ được.': "Logs in with your personal key, so it can't be shared.",
+  'Không có VPS nào khớp.': 'No matching VPS.',
+  'Nhóm này chưa có VPS nào.': 'This group has no VPS yet.',
   'Chia sẻ đi qua Google Drive của bạn. Đăng nhập Google trước.': 'Sharing goes through your Google Drive. Sign in with Google first.',
   'Gmail người nhận': "Recipient's Gmail",
   'ten@gmail.com': 'name@gmail.com',
@@ -343,7 +398,6 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
     "Send this code to the recipient by chat or email. They can't open the group without it.",
   'Copy mã': 'Copy code',
   'Đổi cách đăng nhập': 'Change how it logs in',
-  'Sửa từng host để đổi cách đăng nhập.': 'Edit each host to change how it logs in.',
   'Ngừng chia sẻ cả nhóm': 'Stop sharing the group',
   'Ngừng chia sẻ nhóm {0}?': 'Stop sharing group {0}?',
   'Mọi người nhận sẽ không còn thấy nhóm này. Mã chia sẻ cũ hết hiệu lực.':
@@ -511,6 +565,9 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Đang chia sẻ': 'Shared',
   'Chọn một hoặc nhiều nhóm': 'Choose one or more groups',
   'Chưa có nhóm nào. Tạo nhóm ở màn hình Hosts.': 'No groups yet. Create one on the Hosts screen.',
+  'Nhóm được chia sẻ cho bạn': 'Shared with you',
+  '{0} chia sẻ cho bạn': 'Shared with you by {0}',
+  'Một người chia sẻ cho bạn': 'Shared with you',
   'Sửa, chọn nhóm hoặc xóa {0}': 'Edit, choose groups for or delete {0}',
   'Bấm ⋯ trên một host rồi chọn Nhóm, hoặc chọn nhóm khi thêm host.': 'Choose ⋯ on a host, then Groups, or pick groups when adding a host.',
   '{0} VPS trong nhóm không bị xóa. VPS không còn nhóm nào khác sẽ về mục Chưa có nhóm.': (n) =>

@@ -33,13 +33,14 @@ const (
 // ShareFileName is the name in Drive of the file that shares a group.
 func ShareFileName(group string) string { return "Termipug - " + group }
 
-const fileFields = "id,name,headRevisionId,md5Checksum,version,modifiedTime,createdTime,trashed,ownedByMe"
+const fileFields = "id,name,headRevisionId,md5Checksum,version,modifiedTime,createdTime,trashed,ownedByMe,capabilities(canEdit)"
 
 // File is one file in Drive.
 type File struct {
 	ID, Name string
 	Revision string // changes whenever the content does
 	Modified time.Time
+	CanEdit  bool // this account may change the content
 }
 
 type fileResource struct {
@@ -52,6 +53,9 @@ type fileResource struct {
 	CreatedTime    time.Time `json:"createdTime"`
 	Trashed        bool      `json:"trashed"`
 	OwnedByMe      bool      `json:"ownedByMe"`
+	Capabilities   struct {
+		CanEdit bool `json:"canEdit"`
+	} `json:"capabilities"`
 }
 
 func (r fileResource) file() *File {
@@ -64,7 +68,7 @@ func (r fileResource) file() *File {
 	if rev == "" {
 		rev = "v-" + r.Version
 	}
-	return &File{ID: r.ID, Name: r.Name, Revision: rev, Modified: r.ModifiedTime}
+	return &File{ID: r.ID, Name: r.Name, Revision: rev, Modified: r.ModifiedTime, CanEdit: r.Capabilities.CanEdit}
 }
 
 var errBadReply = i18n.Error("Google Drive trả lời không đúng dạng. Hãy thử lại sau.")
@@ -161,12 +165,16 @@ func (c *Client) Create(ctx context.Context, name string, kind string, data []by
 	}
 	id := gen.IDs[0]
 
-	meta, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"id":            id,
 		"name":          name,
 		"mimeType":      "application/octet-stream",
 		"appProperties": map[string]string{kindProperty: kind},
-	})
+	}
+	if kind == KindShare {
+		fields["writersCanShare"] = false // only the owner invites
+	}
+	meta, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}
@@ -258,9 +266,33 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-// ShareWith lets email read the file and has Google send the notification
+func role(canEdit bool) string {
+	if canEdit {
+		return "writer"
+	}
+	return "reader"
+}
+
+// SetRole changes what a recipient may do.
+func (c *Client) SetRole(ctx context.Context, id, permissionID string, canEdit bool) error {
+	if !validID(permissionID) {
+		return ErrNotFound
+	}
+	u, err := c.fileURL(c.ep.api, id, "/permissions/"+permissionID, "fields=id")
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(map[string]string{"role": role(canEdit)})
+	if err != nil {
+		return err
+	}
+	_, err = c.call(ctx, request{method: "PATCH", url: u, contentType: "application/json", body: body})
+	return err
+}
+
+// ShareWith lets email read or also change the file and has Google send the notification
 // mail. Sharing twice with the same person returns the same permission id.
-func (c *Client) ShareWith(ctx context.Context, id, email string) (permissionID string, err error) {
+func (c *Client) ShareWith(ctx context.Context, id, email string, canEdit bool) (permissionID string, err error) {
 	email = strings.TrimSpace(email)
 	if !validEmail(email) {
 		return "", errors.New(i18n.T("Email không hợp lệ. Hãy nhập dạng ten@gmail.com."))
@@ -272,7 +304,7 @@ func (c *Client) ShareWith(ctx context.Context, id, email string) (permissionID 
 	if err != nil {
 		return "", err
 	}
-	body, err := json.Marshal(map[string]string{"type": "user", "role": "reader", "emailAddress": email})
+	body, err := json.Marshal(map[string]string{"type": "user", "role": role(canEdit), "emailAddress": email})
 	if err != nil {
 		return "", err
 	}

@@ -16,6 +16,7 @@ import type {
   SessionStateEvent,
   Settings,
   ShareInfo,
+  ShareRecipient,
   SyncState,
   WailsRuntime,
 } from './types';
@@ -46,22 +47,30 @@ let groups: { id: string; name: string }[] = [
   { id: 'g-web', name: 'Web' },
   { id: 'g-new', name: 'Mới' },
 ];
-const shares: Record<string, { email: string; addedAt: number }[]> = {
-  'g-game': [{ email: 'banbe@example.com', addedAt: daysAgo(1, 21, 30) }],
+const shares: Record<string, ShareRecipient[]> = {
+  'g-game': [
+    { email: 'banbe@example.com', addedAt: daysAgo(1, 21, 30), canEdit: true },
+    { email: 'ketoan@example.com', addedAt: daysAgo(3, 10, 5), canEdit: false },
+  ],
 };
 const shareCode: Record<string, string> = { 'g-game': 'TPUG1-9f2KxQ7mVb3LrT8dYwZc4NhE6sJpA1uG' };
+/** Ticked hosts of each shared group: the ones its recipients see. */
+const sharedHosts: Record<string, Set<string>> = { 'g-game': new Set(['h1', 'h3']) };
+/** Hosts a recipient put into one of my groups. */
+const addedBy: Record<string, string> = {};
 
 function host(id: string, name: string, user: string, addr: string, os: string, groupId: string, lastUsed: number, extra: Partial<HostView> = {}): HostView {
   return {
     id, name, addr, port: 22, user, groupIds: groupId ? [groupId] : [], auth: 'password', keyId: '', os, osManual: false, note: '',
-    legacyAlgos: false, expiresAt: '', lastUsed, hasPassword: true, readOnly: false, sharedBy: '', ...extra,
+    legacyAlgos: false, expiresAt: '', lastUsed, hasPassword: true, readOnly: false, sharedBy: '',
+    canEdit: true, canDelete: true, editedBy: '', editedAt: 0, hasPrevPassword: false, ...extra,
   };
 }
 
 let hosts: HostView[] = [
   host('h1', 'Game 01', 'root', '203.0.113.10', 'ubuntu', 'g-game', today(9, 2)),
   host('h2', 'CDN Singapore', 'debian', '203.0.113.24', 'debian', 'g-web', today(8, 55)),
-  host('h3', 'Game 02', 'root', '203.0.113.11', 'almalinux', 'g-game', today(8, 12), { expiresAt: expiresIn(12) }),
+  host('h3', 'Game 02', 'root', '203.0.113.11', 'almalinux', 'g-game', today(8, 12), { expiresAt: expiresIn(12), editedBy: 'banbe@example.com', editedAt: today(7, 48), hasPrevPassword: true }),
   host('h4', 'Web chính', 'root', '203.0.113.40', 'debian', 'g-web', daysAgo(1, 22, 47), { port: 2222 }),
   host('h5', 'Database + Admin', 'admin', '203.0.113.41', 'rocky', 'g-web', daysAgo(2, 9, 30), { auth: 'vault', keyId: 'k1', hasPassword: false }),
   host('h6', 'Game test', 'root', '203.0.113.18', 'centos', 'g-game', daysAgo(5, 16, 5), { auth: 'machine', hasPassword: false }),
@@ -70,14 +79,23 @@ let hosts: HostView[] = [
   host('h9', 'VPS mới mua', 'root', '203.0.113.199', '', 'g-new', 0),
 ];
 
-const inboxGroup: GroupView = {
-  id: 'inbox:i1', name: 'Đối tác', count: 2, shared: false, recipients: [], readOnly: true, sharedBy: 'doitac@example.com',
-};
-const inboxHosts: HostView[] = [
-  host('inbox:i1:a', 'Đối tác API', 'deploy', '203.0.113.120', 'debian', 'inbox:i1', 0, { readOnly: true, sharedBy: 'doitac@example.com' }),
-  host('inbox:i1:b', 'Đối tác Worker', 'deploy', '203.0.113.121', 'ubuntu', 'inbox:i1', 0, { readOnly: true, sharedBy: 'doitac@example.com' }),
+// Two groups shared with me: Đối tác with the Edit role, Kế toán with View.
+const inboxGroups: { id: string; name: string; sharedBy: string; canAdd: boolean }[] = [
+  { id: 'inbox:i1', name: 'Đối tác', sharedBy: 'doitac@example.com', canAdd: true },
+  { id: 'inbox:i2', name: 'Kế toán', sharedBy: 'ketoan@example.com', canAdd: false },
 ];
-let inbox = screen === 'inbox';
+const theirs = (id: string, name: string, addr: string, os: string, extra: Partial<HostView> = {}) => {
+  const g = id.split(':').slice(0, 2).join(':');
+  const edit = inboxGroups.find((x) => x.id === g)!.canAdd;
+  return host(id, name, 'deploy', addr, os, g, 0, { readOnly: true, sharedBy: inboxGroups.find((x) => x.id === g)!.sharedBy, canEdit: edit, canDelete: false, ...extra });
+};
+let inboxHosts: HostView[] = [
+  theirs('inbox:i1:a', 'Đối tác API', '203.0.113.120', 'debian', { editedBy: 'doitac@example.com', editedAt: daysAgo(1, 17, 20) }),
+  theirs('inbox:i1:b', 'Đối tác Worker', '203.0.113.121', 'ubuntu', { editedBy: 'nhanvien@example.com', editedAt: today(8, 5), hasPrevPassword: true }),
+  theirs('inbox:i1:c', 'Staging của tôi', '203.0.113.122', 'debian', { canDelete: true }),
+  theirs('inbox:i2:a', 'Kế toán Web', '203.0.113.130', 'ubuntu'),
+];
+let inbox = screen.startsWith('inbox') || screen === 'add-picker' || screen.startsWith('dialog');
 
 let keys: KeyView[] = [
   { id: 'k1', name: 'Key nhóm Game', type: 'ssh-ed25519', public: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnly game', fingerprint: 'SHA256:b7RwX2pLk9TzQ1mNc4VdY8sHf3GjE6uAo5Qm4sLd', usedBy: 2 },
@@ -280,16 +298,26 @@ function startSim(h: HostView): string {
 // ---------- the App ----------
 
 function groupViews(): GroupView[] {
-  const list = groups.map((g) => ({
-    id: g.id,
-    name: g.name,
-    count: hosts.filter((h) => h.groupIds.includes(g.id)).length,
-    shared: (shares[g.id] ?? []).length > 0,
-    recipients: (shares[g.id] ?? []).map((r) => r.email),
-    readOnly: false,
-    sharedBy: '',
+  const list = groups.map((g) => {
+    const shared = (shares[g.id] ?? []).length > 0;
+    const inside = hosts.filter((h) => h.groupIds.includes(g.id));
+    return {
+      id: g.id,
+      name: g.name,
+      count: inside.length,
+      shared,
+      recipients: (shares[g.id] ?? []).map((r) => r.email),
+      readOnly: false,
+      sharedBy: '',
+      canAdd: true,
+      unshared: shared ? inside.filter((h) => !sharedHosts[g.id]?.has(h.id)).length : 0,
+    };
+  });
+  const received = inboxGroups.map((g) => ({
+    id: g.id, name: g.name, count: inboxHosts.filter((h) => h.groupIds[0] === g.id).length, shared: false, recipients: [],
+    readOnly: true, sharedBy: g.sharedBy, canAdd: g.canAdd, unshared: 0,
   }));
-  return inbox ? [...list, inboxGroup] : list;
+  return inbox ? [...list, ...received] : list;
 }
 
 const app: GoApp = {
@@ -331,6 +359,28 @@ const app: GoApp = {
   SaveHost: async (inp: HostInput) => {
     await wait(200);
     if (!inp.addr) return fail('Thiếu IP hoặc tên miền.');
+    const into = inboxGroups.find((g) => inp.groupIds.includes(g.id));
+    if (inp.id.startsWith('inbox:') || into) {
+      // A host of a group shared with me: everybody in the group sees the change.
+      if (into && inp.groupIds.length > 1) return fail('Một host không thể vừa ở nhóm của bạn vừa ở nhóm được chia sẻ.');
+      if (inp.auth === 'machine') return fail('Host trong nhóm được chia sẻ không dùng được key của máy này.');
+      const prev = inboxHosts.find((h) => h.id === inp.id);
+      const v: HostView = {
+        ...(prev ?? theirs(`${into!.id}:n${Date.now()}`, '', '', '', { canDelete: true })),
+        ...inp,
+        id: prev?.id ?? `${into!.id}:n${Date.now()}`,
+        groupIds: prev?.groupIds ?? [into!.id],
+        name: inp.name || inp.addr,
+        note: '',
+        expiresAt: '',
+        editedBy: '',
+        editedAt: Date.now(),
+        hasPassword: inp.password === null ? (prev?.hasPassword ?? false) : inp.password !== '',
+      };
+      inboxHosts = prev ? inboxHosts.map((h) => (h.id === v.id ? v : h)) : [...inboxHosts, v];
+      changed();
+      return v;
+    }
     const prev = hosts.find((h) => h.id === inp.id);
     const v: HostView = {
       ...(prev ?? host('', '', '', '', '', '', 0)),
@@ -340,6 +390,8 @@ const app: GoApp = {
       hasPassword: inp.password === null ? (prev?.hasPassword ?? false) : inp.password !== '',
       readOnly: false,
       sharedBy: '',
+      editedBy: '',
+      editedAt: Date.now(),
     };
     hosts = prev ? hosts.map((h) => (h.id === v.id ? v : h)) : [...hosts, v];
     changed();
@@ -347,6 +399,7 @@ const app: GoApp = {
   },
   DeleteHost: async (id) => {
     hosts = hosts.filter((h) => h.id !== id);
+    inboxHosts = inboxHosts.filter((h) => h.id !== id);
     changed();
   },
   DuplicateHost: async (id) => {
@@ -360,6 +413,13 @@ const app: GoApp = {
   RevealPassword: async () => {
     await wait(150);
     return 'matkhaumau';
+  },
+  RestorePassword: async (id) => {
+    await wait(300);
+    const fix = (h: HostView) => (h.id === id ? { ...h, hasPrevPassword: false, editedBy: '', editedAt: Date.now() } : h);
+    hosts = hosts.map(fix);
+    inboxHosts = inboxHosts.map(fix);
+    changed();
   },
   ReorderGroups: async () => {},
   Commands: async () => [
@@ -555,10 +615,25 @@ const app: GoApp = {
     setSync({ state: 'idle', lastSync: Date.now(), message: '' });
   },
   ShareInfo: async (gid) => info(gid),
-  ShareGroup: async (gid, email) => {
+  ShareGroup: async (gid, email, hostIds, canEdit) => {
     await wait(400);
-    (shares[gid] ??= []).push({ email, addedAt: Date.now() });
+    if (email.startsWith('loi')) return fail(`Google Drive không chia sẻ được cho ${email}. Kiểm tra lại địa chỉ.`);
+    if (!(shares[gid] ?? []).length) sharedHosts[gid] = new Set(hostIds);
+    (shares[gid] ??= []).push({ email, addedAt: Date.now(), canEdit });
     shareCode[gid] ??= 'TPUG1-4hT8wQ2nXk7RbM5cVd9LsZ3yPf6GjA1eUo';
+    changed();
+    return info(gid);
+  },
+  SetRecipientRole: async (gid, email, canEdit) => {
+    await wait(350);
+    if (screen === 'share-fail') return fail('Không đổi được quyền trên Google Drive. Kiểm tra mạng rồi thử lại.');
+    shares[gid] = (shares[gid] ?? []).map((r) => (r.email === email ? { ...r, canEdit } : r));
+    return info(gid);
+  },
+  SetSharedHosts: async (gid, hostIds) => {
+    await wait(450);
+    if (screen === 'share-fail') return fail('Không ghi được lên Google Drive. Kiểm tra mạng rồi thử lại.');
+    sharedHosts[gid] = new Set(hostIds);
     changed();
     return info(gid);
   },
@@ -589,10 +664,14 @@ const app: GoApp = {
 
 function info(gid: string): ShareInfo {
   const g = groups.find((x) => x.id === gid);
+  const shared = (shares[gid] ?? []).length > 0;
   return {
     groupId: gid,
     name: g?.name ?? '',
     code: shareCode[gid] ?? '',
+    hosts: hosts
+      .filter((h) => h.groupIds.includes(gid))
+      .map((h) => ({ id: h.id, name: h.name, addr: h.addr, shared: shared && !!sharedHosts[gid]?.has(h.id), blocked: h.auth === 'machine', addedBy: addedBy[h.id] ?? '' })),
     recipients: shares[gid] ?? [],
     blockedHosts: hosts.filter((h) => h.groupIds.includes(gid) && h.auth === 'machine').map((h) => ({ id: h.id, name: h.name })),
   };
@@ -692,6 +771,21 @@ if (screen === 'expiry') {
   const exp: Record<string, number> = { h1: 3, h2: -1, h4: 0, h6: 6, h7: 25 };
   hosts = hosts.map((h) => (h.id in exp ? { ...h, expiresAt: expiresIn(exp[h.id]) } : h));
 }
+if (screen.startsWith('share') || screen === 'unshared' || screen === 'add-unshared') {
+  // Game: 10 VPS, 8 ticked, one blocked (Game test logs in with this computer's key), one added by a recipient.
+  const more = ['Game 03', 'Game 04', 'Game 05', 'Game 06', 'Game 07', 'Game 08', 'Game sự kiện'];
+  more.forEach((n, i) => hosts.push(host(`hg${i}`, n, 'root', `203.0.113.${50 + i}`, i % 2 ? 'debian' : 'ubuntu', 'g-game', daysAgo(i + 1, 10, 15))));
+  addedBy.hg6 = 'banbe@example.com';
+  sharedHosts['g-game'] = new Set(['h1', 'h3', 'hg0', 'hg1', 'hg2', 'hg3', 'hg5', 'hg6']);
+}
+if (screen.startsWith('share-60')) {
+  groups.push({ id: 'g-farm', name: 'Cụm máy' });
+  for (let i = 1; i <= 60; i++) hosts.push(host(`f${i}`, `Node ${String(i).padStart(2, '0')}`, 'root', `203.0.113.${100 + i}`, 'ubuntu', 'g-farm', 0, i === 7 ? { auth: 'machine', hasPassword: false } : {}));
+  shares['g-farm'] = [{ email: 'banbe@example.com', addedAt: daysAgo(4, 9, 0), canEdit: true }];
+  shareCode['g-farm'] = 'TPUG1-Fm4Kx8QwT2nLb7RcV5yZd3HsJ9gE1uAo6P';
+  sharedHosts['g-farm'] = new Set(hosts.filter((h) => h.groupIds[0] === 'g-farm' && h.id !== 'f7' && Number(h.id.slice(1)) <= 50).map((h) => h.id));
+  addedBy.f12 = 'banbe@example.com';
+}
 if (screen === 'keys-none') machine = { ...machine, exists: false };
 if (screen === 'offline' || screen === 'conn-lost') sync = { ...sync, state: 'offline' };
 if (screen === 'settings-foreign') sync = { ...sync, state: 'foreign' };
@@ -759,6 +853,107 @@ export async function applyScenario() {
       break;
     case 'inbox':
       st.group = 'inbox:i1';
+      break;
+    case 'inbox-view':
+      st.group = 'inbox:i2';
+      break;
+    case 'inbox-menu':
+    case 'inbox-delete': {
+      st.group = 'inbox:i1';
+      await wait(150);
+      const name = 'Staging của tôi';
+      (document.querySelector(`button[aria-label="${t('Sửa hoặc xóa {0}', name)}"]`) as HTMLButtonElement | null)?.click();
+      if (screen === 'inbox-delete') await clickText('Xóa khỏi nhóm');
+      break;
+    }
+    case 'inbox-edit':
+      st.group = 'inbox:i1';
+      openPanel({ kind: 'edit', id: 'inbox:i1:b' });
+      break;
+    case 'inbox-add':
+      st.group = 'inbox:i1';
+      openPanel({ kind: 'add' });
+      break;
+    case 'add-picker':
+      openPanel({ kind: 'add' });
+      await wait(150);
+      (document.getElementById('hg') as HTMLButtonElement | null)?.click();
+      break;
+    case 'edit-prev':
+      openPanel({ kind: 'edit', id: 'h3' });
+      break;
+    case 'dialog-own':
+    case 'dialog-edit':
+    case 'dialog-view': {
+      await wait(150);
+      const name = screen === 'dialog-own' ? 'Game' : screen === 'dialog-edit' ? 'Đối tác' : 'Kế toán';
+      (document.querySelector(`button[aria-label="${t('Tùy chọn nhóm {0}', name)}"]`) as HTMLButtonElement | null)?.click();
+      break;
+    }
+    case 'unshared':
+      st.group = 'g-game';
+      break;
+    case 'add-unshared':
+      st.group = 'g-game';
+      openPanel({ kind: 'add' });
+      await typeInto('#hi', '203.0.113.60');
+      await clickText('Lưu');
+      break;
+    case 'share-new':
+      st.group = 'g-web';
+      openPanel({ kind: 'share', groupId: 'g-web' });
+      break;
+    case 'share-queue':
+    case 'share-queue-sent':
+    case 'share-queue-close': {
+      st.group = 'g-game';
+      openPanel({ kind: 'share', groupId: 'g-game' });
+      await wait(500);
+      await typeInto('#sm', 'anh@example.com, loi.chinh.ta@example.com; chi@example.com ');
+      // the second one goes in as Edit
+      document.querySelector<HTMLButtonElement>('.queue li:nth-child(2) .seg button:last-child')?.click();
+      if (screen === 'share-queue') {
+        await typeInto('#sm', 'banbe@example.com');
+        document.querySelector<HTMLInputElement>('#sm')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      } else if (screen === 'share-queue-sent') {
+        document.querySelector<HTMLButtonElement>('.add .btn.primary')?.click();
+      } else {
+        document.querySelector<HTMLButtonElement>(`.panel-head button[aria-label="${t('Đóng')}"]`)?.click();
+      }
+      break;
+    }
+    case 'share-60':
+    case 'share-60-list':
+      st.group = 'g-farm';
+      openPanel({ kind: 'share', groupId: 'g-farm' });
+      if (screen === 'share-60-list') {
+        await wait(500);
+        document.querySelector('.panel')?.scrollTo(0, 9999);
+        document.querySelector('.vlist')?.scrollTo(0, 260);
+      }
+      break;
+    case 'share-list':
+      st.group = 'g-game';
+      openPanel({ kind: 'share', groupId: 'g-game' });
+      await wait(500);
+      document.querySelector('.panel')?.scrollTo(0, 9999);
+      document.querySelector('.vlist')?.scrollTo(0, 9999);
+      break;
+    case 'share-fail':
+    case 'share-busy':
+      st.group = 'g-game';
+      openPanel({ kind: 'share', groupId: 'g-game' });
+      await wait(700);
+      // tick Game 07, then (busy) two more quick ticks
+      for (const n of screen === 'share-busy' ? ['Game 07', 'Game 05', 'Game 03'] : ['Game 07']) {
+        const box = [...document.querySelectorAll<HTMLLabelElement>('.vlist label')].find((l) => l.textContent?.includes(n))?.querySelector('input');
+        box?.click();
+      }
+      if (screen === 'share-fail') {
+        await wait(100);
+        const roleBtn = document.querySelector<HTMLButtonElement>('.people li:nth-child(2) .seg button:last-child');
+        roleBtn?.click();
+      }
       break;
     case 'search':
       st.query = 'game';

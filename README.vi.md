@@ -36,7 +36,7 @@ App quản lý SSH cho Windows, nhỏ và nhanh. Một file exe, danh sách máy
 
 **Đồng bộ và chia sẻ**
 - Đăng nhập Google ở máy khác là có lại danh sách
-- Chia sẻ một nhóm cho Gmail khác. Người nhận xem và kết nối được, không sửa được, và tự nhận các thay đổi của bạn
+- Chia sẻ một nhóm cho nhiều Gmail, mỗi người quyền Xem (kết nối, dùng lệnh lưu sẵn) hoặc Sửa (thêm host vào nhóm và sửa host trong nhóm cho cả nhóm). Bạn chọn VPS nào trong nhóm được chia sẻ, và ai cũng tự nhận các thay đổi
 
 Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút **EN | VI** trên thanh tiêu đề.
 

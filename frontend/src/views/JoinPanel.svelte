@@ -57,7 +57,7 @@
     <h1 id="jn-title">{t('Nhận chia sẻ')}</h1>
     <button class="ghost icon-btn" type="button" aria-label={t('Đóng')} onclick={closePanel}><Icon name="close" size={17} /></button>
   </div>
-  <p class="lead">{t('Làm một lần. Sau đó danh sách tự cập nhật khi người chia sẻ thay đổi.')}</p>
+  <p class="lead">{t('Làm một lần. Sau đó nhóm tự cập nhật khi có thay đổi. Nếu được quyền Sửa, bạn cũng thêm và sửa host trong nhóm được.')}</p>
 
   <ol class="steps">
     <li>

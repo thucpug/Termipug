@@ -12,7 +12,7 @@ import (
 
 func samplePayload() model.SharePayload {
 	return model.SharePayload{
-		GroupName: "Khách hàng", Owner: "a@example.com", UpdatedAt: 5,
+		GroupName: "Khách hàng", Owner: "a@example.com", OwnerAt: 5,
 		Hosts:      []model.Host{{Meta: model.Meta{ID: "h", UpdatedAt: 1}, Addr: "203.0.113.7", Password: "hunter2-root"}},
 		Keys:       []model.Key{{Meta: model.Meta{ID: "k", UpdatedAt: 1}, Private: "PEM"}},
 		KnownHosts: []model.KnownHost{},

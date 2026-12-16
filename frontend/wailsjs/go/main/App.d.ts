@@ -96,6 +96,8 @@ export function Reconnect(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function ReorderGroups(arg1:Array<string>):Promise<void>;
 
+export function RestorePassword(arg1:string):Promise<void>;
+
 export function RevealPassword(arg1:string):Promise<string>;
 
 export function SaveCommand(arg1:main.CommandInput):Promise<void>;
@@ -122,9 +124,13 @@ export function SessionStats(arg1:string):Promise<main.VpsStats>;
 
 export function SetLanguage(arg1:string):Promise<void>;
 
+export function SetRecipientRole(arg1:string,arg2:string,arg3:boolean):Promise<main.ShareInfo>;
+
 export function SetRemember(arg1:boolean):Promise<void>;
 
-export function ShareGroup(arg1:string,arg2:string):Promise<main.ShareInfo>;
+export function SetSharedHosts(arg1:string,arg2:Array<string>):Promise<main.ShareInfo>;
+
+export function ShareGroup(arg1:string,arg2:string,arg3:Array<string>,arg4:boolean):Promise<main.ShareInfo>;
 
 export function ShareInfo(arg1:string):Promise<main.ShareInfo>;
 

@@ -293,20 +293,41 @@ export async function lockNow() {
 
 // ---------- navigation ----------
 
+// A panel holding input that is not saved yet can stop it being closed: its guard
+// returns true when it takes over, and runs `next` itself once the user agrees.
+let panelGuard: ((next: () => void) => boolean) | null = null;
+
+/** Installs the guard of the open panel; returns the function that removes it. */
+export function guardPanel(fn: (next: () => void) => boolean): () => void {
+  panelGuard = fn;
+  return () => {
+    if (panelGuard === fn) panelGuard = null;
+  };
+}
+
+function leavePanel(next: () => void) {
+  if (app.panel.kind !== 'none' && panelGuard?.(next)) return;
+  next();
+}
+
 export function go(view: View) {
-  app.view = view;
-  app.active = 'hosts';
-  app.panel = { kind: 'none' };
+  leavePanel(() => {
+    app.view = view;
+    app.active = 'hosts';
+    app.panel = { kind: 'none' };
+  });
 }
 
 export function openPanel(p: Panel) {
-  app.view = 'hosts';
-  app.active = 'hosts';
-  app.panel = p;
+  leavePanel(() => {
+    app.view = 'hosts';
+    app.active = 'hosts';
+    app.panel = p;
+  });
 }
 
 export function closePanel() {
-  app.panel = { kind: 'none' };
+  leavePanel(() => (app.panel = { kind: 'none' }));
 }
 
 // ---------- sessions ----------

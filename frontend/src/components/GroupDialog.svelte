@@ -39,9 +39,15 @@
 <Dialog title={t('Nhóm {0}', group.name)} {onclose}>
   {#if group.readOnly}
     <p class="lead">
-      {group.sharedBy
-        ? t('{0} chia sẻ nhóm này cho bạn, chỉ xem và kết nối.', group.sharedBy)
-        : t('Một người chia sẻ nhóm này cho bạn, chỉ xem và kết nối.')}
+      {#if group.canAdd}
+        {group.sharedBy
+          ? t('{0} chia sẻ nhóm này cho bạn với quyền Sửa: bạn kết nối, thêm host và sửa host trong nhóm được, cả nhóm cùng thấy.', group.sharedBy)
+          : t('Một người chia sẻ nhóm này cho bạn với quyền Sửa: bạn kết nối, thêm host và sửa host trong nhóm được, cả nhóm cùng thấy.')}
+      {:else}
+        {group.sharedBy
+          ? t('{0} chia sẻ nhóm này cho bạn với quyền Xem: bạn kết nối và dùng lệnh lưu sẵn được.', group.sharedBy)
+          : t('Một người chia sẻ nhóm này cho bạn với quyền Xem: bạn kết nối và dùng lệnh lưu sẵn được.')}
+      {/if}
     </p>
     <div class="actions">
       <button class="btn danger" type="button" onclick={onleave}>{t('Rời nhóm')}</button>
@@ -57,7 +63,7 @@
       <p class="err" id="gd-err" role="alert">{error}</p>
     </form>
     <p class="lead">
-      {group.shared ? t('Đang chia sẻ với {0}, chỉ xem và kết nối.', group.recipients.join(', ')) : t('Nhóm này chỉ mình bạn thấy.')}
+      {group.shared ? t('Đang chia sẻ với {0}. Bấm Quản lý chia sẻ để đổi quyền Xem hoặc Sửa và chọn VPS được chia sẻ.', group.recipients.join(', ')) : t('Nhóm này chỉ mình bạn thấy.')}
     </p>
     <div class="actions">
       <button class="btn" type="button" onclick={onshare}>{group.shared ? t('Quản lý chia sẻ') : t('Chia sẻ nhóm')}</button>

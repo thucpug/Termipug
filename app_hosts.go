@@ -34,6 +34,12 @@ type HostView struct {
 	HasPassword bool           `json:"hasPassword"`
 	ReadOnly    bool           `json:"readOnly"`
 	SharedBy    string         `json:"sharedBy"`
+
+	CanEdit         bool   `json:"canEdit"`
+	CanDelete       bool   `json:"canDelete"`
+	EditedBy        string `json:"editedBy"` // somebody else who changed it last
+	EditedAt        int64  `json:"editedAt"`
+	HasPrevPassword bool   `json:"hasPrevPassword"`
 }
 
 type HostInput struct {
@@ -61,6 +67,8 @@ type GroupView struct {
 	Recipients []string `json:"recipients"`
 	ReadOnly   bool     `json:"readOnly"`
 	SharedBy   string   `json:"sharedBy"`
+	CanAdd     bool     `json:"canAdd"`
+	Unshared   int      `json:"unshared"` // hosts in it that its recipients do not see
 }
 
 type HostList struct {
@@ -84,11 +92,18 @@ func (a *App) List() (HostList, error) {
 			if g.Deleted {
 				continue
 			}
-			v := GroupView{ID: g.ID, Name: g.Name, Count: count[g.ID], Recipients: []string{}}
+			v := GroupView{ID: g.ID, Name: g.Name, Count: count[g.ID], Recipients: []string{}, CanAdd: true}
 			if s := find(d.Shares, g.ID); s != nil {
 				v.Shared = len(s.Recipients) > 0
 				for _, r := range s.Recipients {
 					v.Recipients = append(v.Recipients, r.Email)
+				}
+				if v.Shared {
+					for _, h := range d.Hosts {
+						if _, picked := pickedAt(s, h.ID); !h.Deleted && h.InGroup(g.ID) && !picked {
+							v.Unshared++
+						}
+					}
 				}
 			}
 			out.Groups = append(out.Groups, v)
@@ -98,15 +113,15 @@ func (a *App) List() (HostList, error) {
 				continue
 			}
 			gid := inboxPrefix + in.ID
-			out.Groups = append(out.Groups, GroupView{ID: gid, Name: in.Payload.GroupName, Count: len(in.Payload.Hosts),
-				Recipients: []string{}, ReadOnly: true, SharedBy: in.Payload.Owner})
+			canEdit, n := a.canEditInbox(&in), 0
 			for _, h := range in.Payload.Hosts {
-				h.ID = gid + ":" + h.ID
-				h.SetGroups([]string{gid})
-				v := a.hostView(h)
-				v.ReadOnly, v.SharedBy = true, in.Payload.Owner
-				out.Hosts = append(out.Hosts, v)
+				if !h.Deleted {
+					n++
+					out.Hosts = append(out.Hosts, a.receivedView(gid, in.Payload.Owner, canEdit, h))
+				}
 			}
+			out.Groups = append(out.Groups, GroupView{ID: gid, Name: in.Payload.GroupName, Count: n,
+				Recipients: []string{}, ReadOnly: true, SharedBy: in.Payload.Owner, CanAdd: canEdit})
 		}
 		return nil
 	})
@@ -135,7 +150,11 @@ func (a *App) hostView(h model.Host) HostView {
 	a.mu.Lock()
 	used := a.lastUsed[h.ID]
 	a.mu.Unlock()
-	return HostView{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, GroupIDs: append([]string{}, h.Groups()...), Auth: h.Auth,
+	by, at := h.EditedBy, h.EditedAt
+	if by == "" || strings.EqualFold(by, a.me()) {
+		by, at = "", 0
+	}
+	return HostView{CanEdit: true, CanDelete: true, EditedBy: by, EditedAt: at, HasPrevPassword: h.PrevPassword != "", ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, GroupIDs: append([]string{}, h.Groups()...), Auth: h.Auth,
 		KeyID: h.KeyID, OS: h.OS, OSManual: h.OSManual, Note: h.Note, LegacyAlgos: h.LegacyAlgos, LastUsed: used,
 		ExpiresAt: h.ExpiresAt, HasPassword: h.Password != ""}
 }
@@ -154,27 +173,27 @@ func find[T any, P interface {
 }
 
 func (a *App) SaveHost(in HostInput) (HostView, error) {
-	if strings.HasPrefix(in.ID, inboxPrefix) {
-		return HostView{}, errReadOnly
-	}
 	in.Name, in.Addr, in.User = strings.TrimSpace(in.Name), strings.TrimSpace(in.Addr), strings.TrimSpace(in.User)
 	in.Addr = strings.Trim(in.Addr, "[]")
-	switch {
-	case in.Addr == "":
-		return HostView{}, errors.New(i18n.T("Hãy nhập IP hoặc tên miền."))
-	case strings.ContainsAny(in.Addr, " \t\r\n/@"):
-		return HostView{}, errors.New(i18n.T("IP hoặc tên miền không hợp lệ. Chỉ nhập địa chỉ, không kèm user hay đường dẫn."))
-	case in.User == "":
-		return HostView{}, errors.New(i18n.T("Hãy nhập user, ví dụ root."))
-	}
 	if in.Port == 0 {
 		in.Port = 22
 	}
-	if in.Port < 1 || in.Port > 65535 {
-		return HostView{}, errors.New(i18n.T("Port phải từ 1 đến 65535."))
+	if err := checkHost(model.Host{Addr: in.Addr, Port: in.Port, User: in.User}); err != nil {
+		return HostView{}, err
 	}
 	if in.Name == "" {
 		in.Name = in.Addr
+	}
+	if inID, hostID, ok := receivedID(in.ID); ok {
+		return a.saveReceived(inID, hostID, in)
+	}
+	for _, id := range in.GroupIDs {
+		if inID, _, ok := receivedID(id); ok {
+			if len(in.GroupIDs) > 1 || in.ID != "" {
+				return HostView{}, errors.New(i18n.T("Host không thể vừa ở nhóm của bạn vừa ở nhóm người khác chia sẻ. Hãy chọn một bên."))
+			}
+			return a.saveReceived(inID, "", in)
+		}
 	}
 	in.ExpiresAt = strings.TrimSpace(in.ExpiresAt)
 	if _, err := time.Parse(time.DateOnly, in.ExpiresAt); in.ExpiresAt != "" && err != nil {
@@ -205,6 +224,7 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 			d.Hosts = append(d.Hosts, model.Host{Meta: model.Meta{ID: model.NewID()}})
 			h = &d.Hosts[len(d.Hosts)-1]
 		}
+		before := *h
 		if !in.OSManual {
 			in.OS = h.OS
 			if h.Addr != in.Addr || h.OSManual {
@@ -221,7 +241,7 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 		h.SetGroups(in.GroupIDs)
 		h.Auth, h.KeyID, h.OS, h.OSManual = in.Auth, in.KeyID, in.OS, in.OSManual
 		h.Note, h.LegacyAlgos, h.ExpiresAt = in.Note, in.LegacyAlgos, in.ExpiresAt
-		h.Touch()
+		a.changed(d, h, before)
 		saved = *h
 		return nil
 	})
@@ -232,8 +252,15 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 }
 
 func (a *App) DeleteHost(id string) error {
-	if strings.HasPrefix(id, inboxPrefix) {
-		return errReadOnly
+	if inID, hostID, ok := receivedID(id); ok {
+		_, err := a.editInbox(inID, hostID, func(_ *model.Data, _ *model.Inbox, h *model.Host) error {
+			if !strings.EqualFold(h.AddedBy, a.me()) {
+				return errors.New(i18n.T("Chỉ người đã thêm host này hoặc chủ nhóm mới gỡ được."))
+			}
+			h.Deleted = true
+			return nil
+		})
+		return err
 	}
 	return a.store.Update(func(d *model.Data) error {
 		if h := find(d.Hosts, id); h != nil {
@@ -262,7 +289,8 @@ func (a *App) DuplicateHost(id string) (HostView, error) {
 		}
 		c = *h
 		c.ID, c.Name = model.NewID(), i18n.T("%s (bản sao)", h.Name)
-		c.ExpiresAt = ""        // another VPS, another rental
+		c.ExpiresAt = "" // another VPS, another rental
+		c.ConnAt, c.EditedBy, c.EditedAt, c.AddedBy, c.PrevPassword = 0, "", 0, "", ""
 		c.SetGroups(h.Groups()) // a list of its own
 		c.Touch()
 		d.Hosts = append(d.Hosts, c)
@@ -346,6 +374,7 @@ func (a *App) DeleteGroup(id string) error {
 		}
 		for i := range d.Hosts {
 			if h := &d.Hosts[i]; !h.Deleted && h.InGroup(id) {
+				keepConn(h)
 				h.SetGroups(slices.DeleteFunc(h.Groups(), func(g string) bool { return g == id }))
 				h.Touch()
 			}
@@ -383,7 +412,7 @@ func (a *App) resolveHost(id string) (resolved, error) {
 				return errors.New(i18n.T("Nhóm này không còn được chia sẻ với bạn."))
 			}
 			for _, h := range in.Payload.Hosts {
-				if h.ID == hostID {
+				if h.ID == hostID && !h.Deleted {
 					r.host, r.readOnly = h, true
 					r.host.ID = id
 				}

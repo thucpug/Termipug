@@ -97,6 +97,8 @@ export namespace main {
 	    recipients: string[];
 	    readOnly: boolean;
 	    sharedBy: string;
+	    canAdd: boolean;
+	    unshared: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new GroupView(source);
@@ -111,6 +113,8 @@ export namespace main {
 	        this.recipients = source["recipients"];
 	        this.readOnly = source["readOnly"];
 	        this.sharedBy = source["sharedBy"];
+	        this.canAdd = source["canAdd"];
+	        this.unshared = source["unshared"];
 	    }
 	}
 	export class HistoryEntry {
@@ -183,6 +187,11 @@ export namespace main {
 	    hasPassword: boolean;
 	    readOnly: boolean;
 	    sharedBy: string;
+	    canEdit: boolean;
+	    canDelete: boolean;
+	    editedBy: string;
+	    editedAt: number;
+	    hasPrevPassword: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new HostView(source);
@@ -207,6 +216,11 @@ export namespace main {
 	        this.hasPassword = source["hasPassword"];
 	        this.readOnly = source["readOnly"];
 	        this.sharedBy = source["sharedBy"];
+	        this.canEdit = source["canEdit"];
+	        this.canDelete = source["canDelete"];
+	        this.editedBy = source["editedBy"];
+	        this.editedAt = source["editedAt"];
+	        this.hasPrevPassword = source["hasPrevPassword"];
 	    }
 	}
 	export class HostList {
@@ -345,6 +359,7 @@ export namespace main {
 	export class RecipientView {
 	    email: string;
 	    addedAt: number;
+	    canEdit: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new RecipientView(source);
@@ -354,6 +369,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.email = source["email"];
 	        this.addedAt = source["addedAt"];
+	        this.canEdit = source["canEdit"];
 	    }
 	}
 	export class Restore {
@@ -402,10 +418,33 @@ export namespace main {
 	        this.dataPath = source["dataPath"];
 	    }
 	}
+	export class ShareHost {
+	    id: string;
+	    name: string;
+	    addr: string;
+	    shared: boolean;
+	    blocked: boolean;
+	    addedBy: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShareHost(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.addr = source["addr"];
+	        this.shared = source["shared"];
+	        this.blocked = source["blocked"];
+	        this.addedBy = source["addedBy"];
+	    }
+	}
 	export class ShareInfo {
 	    groupId: string;
 	    name: string;
 	    code: string;
+	    hosts: ShareHost[];
 	    recipients: RecipientView[];
 	    blockedHosts: BlockedHost[];
 	
@@ -418,6 +457,7 @@ export namespace main {
 	        this.groupId = source["groupId"];
 	        this.name = source["name"];
 	        this.code = source["code"];
+	        this.hosts = this.convertValues(source["hosts"], ShareHost);
 	        this.recipients = this.convertValues(source["recipients"], RecipientView);
 	        this.blockedHosts = this.convertValues(source["blockedHosts"], BlockedHost);
 	    }

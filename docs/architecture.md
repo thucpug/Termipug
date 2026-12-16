@@ -292,7 +292,10 @@ CancelGoogle()                        // hủy lượt đang chờ trình duyệ
 SyncNow() error
 LinkForeign(password string) error    // Drive đang có vault khác: chuyển sang dùng vault đó, gộp dữ liệu của máy này vào. password là mật khẩu chính của vault trên Drive
 ShareInfo(groupID string) (ShareInfo, error)
-ShareGroup(groupID, email string) (ShareInfo, error)
+ShareGroup(groupID, email string, hostIDs []string, canEdit bool) (ShareInfo, error) // hostIDs: các host được chia sẻ; nhóm đã chia sẻ rồi thì dùng danh sách đang có
+SetRecipientRole(groupID, email string, canEdit bool) (ShareInfo, error) // đổi quyền Xem / Sửa
+SetSharedHosts(groupID string, hostIDs []string) (ShareInfo, error)   // tích thêm hoặc bỏ bớt host
+RestorePassword(hostID string) error                                  // dùng lại mật khẩu trước khi người khác đổi
 Unshare(groupID, email string) (ShareInfo, error)   // email rỗng = ngừng với mọi người; đổi khóa, có mã mới
 JoinShare(code string) error          // mở Google Picker, chờ xong
 ImportShareFile(code string) error    // dự phòng: chọn file đã tải từ Drive; bấm hủy hộp thoại cũng trả lỗi
@@ -301,7 +304,8 @@ LeaveShare(groupID string) error
 
 ```ts
 type Restore = { found: boolean; email: string }
-type ShareInfo = { groupId; name; code: string; recipients: {email; addedAt}[]; blockedHosts: {id; name}[] }
+type ShareHost = { id; name; addr; shared: boolean; blocked: boolean; addedBy: string }
+type ShareInfo = { groupId; name; code: string; hosts: ShareHost[]; recipients: {email; addedAt; canEdit}[]; blockedHosts: {id; name}[] }
 ```
 
 `SyncState.state` có thêm `"foreign"` khi Drive đang giữ một vault khác. `blockedHosts` là các host dùng key cá nhân của máy nên không được chia sẻ. Google không cho biết người nhận đã mở hay chưa, nên giao diện chỉ hiện ngày chia sẻ.
@@ -341,3 +345,14 @@ func (s *Syncer) Stop()
 ```
 
 OAuth client đặt ở `internal/gdrive/client/oauth_client.json` (không commit), nhúng vào exe khi build; thiếu file thì app vẫn build được và báo chưa cấu hình.
+
+## Nhóm chia sẻ: cùng sửa
+
+Mỗi người nhận có quyền Xem hoặc Sửa, là quyền `reader` hoặc `writer` của file trên Google Drive, nên Google cũng chặn chứ không chỉ app. Người có quyền Sửa thêm host vào nhóm và sửa host trong nhóm được; ai trong nhóm cũng thấy. Với người chỉ Xem thì `canEdit`, `canDelete`, `canAdd` là false. Chỉ chủ nhóm đổi tên, xóa nhóm, mời, ngừng chia sẻ và chọn host nào được chia sẻ. Người nhận chỉ xóa được host do chính họ thêm.
+
+- `HostView` có thêm `canEdit`, `canDelete`, `editedBy` (email người khác sửa lần cuối, rỗng nếu là mình), `editedAt` (ms), `hasPrevPassword`. `readOnly` nghĩa là host nhận từ người khác (không có nhóm riêng, ghi chú, ngày hết hạn).
+- `GroupView` có thêm `canAdd` (thêm host vào được: nhóm của mình, hoặc nhóm nhận được) và `unshared` (số host trong nhóm đang chia sẻ mà người nhận chưa thấy). `readOnly` giữ nghĩa cũ: không đổi tên, xóa, chia sẻ được.
+- `SaveHost` với `id` dạng `inbox:...` là sửa host của nhóm nhận được; `id` rỗng và `groupIds: ["inbox:<id>"]` là thêm host vào nhóm đó. Một host mới không thể vừa vào nhóm của mình vừa vào nhóm nhận được. Host thêm vào nhóm nhận được không dùng được "key máy này" hay key cá nhân.
+- Host mà chủ nhóm mới đưa vào nhóm đang chia sẻ thì **chưa** được chia sẻ cho tới khi được tích trong bảng Chia sẻ. Host do người nhận thêm thì được chia sẻ ngay.
+
+Nội dung file chia sẻ (`model.SharePayload`): mỗi host là một bản ghi có `updatedAt`, gộp theo lần sửa mới nhất, host bị gỡ để lại dấu xóa. Tên nhóm, chủ nhóm, known hosts và lệnh lưu sẵn chỉ chủ nhóm ghi (`ownerAt`). Mỗi máy giữ một bản sao và gộp lại trước khi ghi, nên hai người ghi cùng lúc không làm mất thay đổi của nhau.

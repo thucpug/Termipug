@@ -5,11 +5,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +28,17 @@ type Restore struct {
 type RecipientView struct {
 	Email   string `json:"email"`
 	AddedAt int64  `json:"addedAt"`
+	CanEdit bool   `json:"canEdit"`
+}
+
+// ShareHost is a host of a group as the owner ticks it.
+type ShareHost struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Addr    string `json:"addr"`
+	Shared  bool   `json:"shared"`
+	Blocked bool   `json:"blocked"` // uses the owner's personal key
+	AddedBy string `json:"addedBy"`
 }
 
 type BlockedHost struct {
@@ -41,6 +50,7 @@ type ShareInfo struct {
 	GroupID      string          `json:"groupId"`
 	Name         string          `json:"name"`
 	Code         string          `json:"code"`
+	Hosts        []ShareHost     `json:"hosts"`
 	Recipients   []RecipientView `json:"recipients"`
 	BlockedHosts []BlockedHost   `json:"blockedHosts"` // log in with this computer's own key, never shared
 }
@@ -217,74 +227,56 @@ func (a *App) syncChanged(s gdrive.State) {
 
 // ---- sharing out ----
 
+// sharePayload is the group as a new file would contain it, and the hosts that
+// cannot be in it because they use the owner's personal key.
 func sharePayload(d *model.Data, groupID, owner string) (model.SharePayload, []BlockedHost) {
-	p := model.SharePayload{Owner: owner, Hosts: []model.Host{}, Keys: []model.Key{}, KnownHosts: []model.KnownHost{}}
 	blocked := []BlockedHost{}
-	if g := find(d.Groups, groupID); g != nil {
-		p.GroupName = g.Name
-	}
-	addrs, keys := map[string]bool{}, map[string]bool{}
 	for _, h := range d.Hosts {
-		if h.Deleted || !h.InGroup(groupID) {
-			continue
-		}
-		k := find(d.Keys, h.KeyID)
-		if h.Auth == model.AuthMachine || h.Auth == model.AuthVault && (k == nil || k.Personal) {
+		if !h.Deleted && h.InGroup(groupID) && usesPersonalKey(d, h) {
 			blocked = append(blocked, BlockedHost{h.ID, h.Name})
-			continue
-		}
-		h.SetGroups(nil)
-		h.Note, h.ExpiresAt = "", "" // notes and renewal dates are the owner's business
-		p.Hosts = append(p.Hosts, h)
-		addrs[hostPort(h)] = true
-		if h.Auth == model.AuthVault {
-			keys[h.KeyID] = true
 		}
 	}
-	for _, k := range d.Keys {
-		if !k.Deleted && keys[k.ID] {
-			p.Keys = append(p.Keys, k)
-		}
-	}
-	for _, k := range d.KnownHosts {
-		if !k.Deleted && addrs[k.Addr] {
-			p.KnownHosts = append(p.KnownHosts, k)
-		}
-	}
-	for _, c := range d.Commands {
-		if !c.Deleted && c.GroupID == groupID {
-			c.GroupID = ""
-			p.Commands = append(p.Commands, c)
-		}
-	}
+	p, _ := ownerMerge(d, groupID, owner, model.SharePayload{}, time.Now().UnixMilli())
 	return p, blocked
 }
 
-// shareState is the plaintext payload, the key and the place it goes to.
+// shareState is the group and where it is shared.
 type shareState struct {
 	share   model.Share
 	exists  bool
 	payload model.SharePayload
 	blocked []BlockedHost
+	hosts   []ShareHost
 }
 
 func (a *App) shareState(groupID string) (shareState, error) {
 	var st shareState
 	owner := ""
 	if a.drive != nil {
-		owner = a.drive.Email()
+		owner = strings.ToLower(a.drive.Email())
 	}
 	err := a.store.View(func(d *model.Data) error {
 		if find(d.Groups, groupID) == nil {
 			return errors.New(i18n.T("Nhóm này không còn nữa."))
 		}
 		st.payload, st.blocked = sharePayload(d, groupID, owner)
-		if s := find(d.Shares, groupID); s != nil {
+		s := find(d.Shares, groupID)
+		if s != nil {
 			st.share, st.exists = *s, true
-			st.share.Recipients = slices.Clone(s.Recipients)
+			st.share.Recipients, st.share.Picks = slices.Clone(s.Recipients), slices.Clone(s.Picks)
+		}
+		for _, h := range d.Hosts {
+			if h.Deleted || !h.InGroup(groupID) {
+				continue
+			}
+			v := ShareHost{ID: h.ID, Name: h.Name, Addr: h.Addr, AddedBy: h.AddedBy, Blocked: usesPersonalKey(d, h)}
+			_, picked := pickedAt(s, h.ID)
+			v.Shared = picked && !v.Blocked
+			st.hosts = append(st.hosts, v)
 		}
 		return nil
 	})
+	slices.SortStableFunc(st.hosts, func(x, y ShareHost) int { return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)) })
 	return st, err
 }
 
@@ -293,11 +285,11 @@ func (a *App) ShareInfo(groupID string) (ShareInfo, error) {
 	if err != nil {
 		return ShareInfo{}, err
 	}
-	info := ShareInfo{GroupID: groupID, Name: st.payload.GroupName, Recipients: []RecipientView{}, BlockedHosts: st.blocked}
+	info := ShareInfo{GroupID: groupID, Name: st.payload.GroupName, Hosts: append([]ShareHost{}, st.hosts...), Recipients: []RecipientView{}, BlockedHosts: st.blocked}
 	if st.exists && len(st.share.Recipients) > 0 {
 		info.Code = vault.EncodeShareCode(st.share.FileID, st.share.Key)
 		for _, r := range st.share.Recipients {
-			info.Recipients = append(info.Recipients, RecipientView{r.Email, r.AddedAt})
+			info.Recipients = append(info.Recipients, RecipientView{r.Email, r.AddedAt, r.CanEdit})
 		}
 	}
 	return info, nil
@@ -353,12 +345,100 @@ func newShareKey() []byte {
 	return k
 }
 
-func sealPayload(p model.SharePayload, key []byte) ([]byte, error) {
-	p.UpdatedAt = time.Now().UnixMilli()
-	return vault.SealShare(p, key)
+// setPicks makes hostIDs the shared ones. Hosts ticked before keep their time.
+func setPicks(d *model.Data, s *model.Share, hostIDs []string, now int64) {
+	picks := []model.Pick{}
+	for _, h := range d.Hosts {
+		if h.Deleted || !h.InGroup(s.ID) || !slices.Contains(hostIDs, h.ID) {
+			continue
+		}
+		at, was := pickedAt(s, h.ID)
+		if !was || !s.Picked {
+			at = now
+		}
+		picks = append(picks, model.Pick{HostID: h.ID, At: at})
+	}
+	s.Picked, s.Picks = true, picks
+	s.Touch()
 }
 
-func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
+// SetSharedHosts changes which hosts of a shared group the others see.
+func (a *App) SetSharedHosts(groupID string, hostIDs []string) (ShareInfo, error) {
+	st, err := a.shareState(groupID)
+	if err != nil {
+		return ShareInfo{}, err
+	}
+	if a.drive == nil || !a.drive.LoggedIn() {
+		return ShareInfo{}, errors.New(i18n.T("Hãy đăng nhập Google trong Cài đặt trước khi chia sẻ."))
+	}
+	if err := a.checkOwner(st.share); err != nil {
+		return ShareInfo{}, err
+	}
+	err = a.store.Update(func(d *model.Data) error {
+		s := find(d.Shares, groupID)
+		if s == nil {
+			return errors.New(i18n.T("Nhóm này chưa được chia sẻ với ai."))
+		}
+		setPicks(d, s, hostIDs, time.Now().UnixMilli())
+		return nil
+	})
+	if err != nil {
+		return ShareInfo{}, err
+	}
+	a.shares.kick()
+	return a.ShareInfo(groupID)
+}
+
+// SetRecipientRole changes whether somebody may edit the group or only use it.
+func (a *App) SetRecipientRole(groupID, email string, canEdit bool) (ShareInfo, error) {
+	err := a.googleFlow(func(ctx context.Context) error {
+		st, err := a.shareState(groupID)
+		if err != nil {
+			return err
+		}
+		if err := a.checkOwner(st.share); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(st.share.Recipients, func(r model.Recipient) bool { return r.Email == email })
+		if i < 0 {
+			return errors.New(i18n.T("Nhóm này không còn được chia sẻ với %s.", email))
+		}
+		if st.share.Recipients[i].CanEdit == canEdit {
+			return nil
+		}
+		if err := a.drive.SetRole(ctx, st.share.FileID, st.share.Recipients[i].PermissionID, canEdit); err != nil {
+			return err
+		}
+		err = a.store.Update(func(d *model.Data) error {
+			if s := find(d.Shares, groupID); s != nil {
+				for j := range s.Recipients {
+					if s.Recipients[j].Email == email {
+						s.Recipients[j].CanEdit = canEdit
+						s.Touch()
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		what := i18n.T("%s giờ chỉ xem được", email)
+		if canEdit {
+			what = i18n.T("%s giờ sửa được", email)
+		}
+		a.event(logs.Kind("share"), i18n.T("Chia sẻ nhóm %s", st.payload.GroupName), what, true)
+		return nil
+	})
+	if err != nil {
+		return ShareInfo{}, err
+	}
+	return a.ShareInfo(groupID)
+}
+
+// ShareGroup invites one more person. hostIDs are the hosts to share when this
+// is the first one; later the ticks of the group count.
+func (a *App) ShareGroup(groupID, email string, hostIDs []string, canEdit bool) (ShareInfo, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	err := a.googleFlow(func(ctx context.Context) error {
 		if !a.drive.LoggedIn() {
@@ -379,12 +459,21 @@ func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
 				return errors.New(i18n.T("Nhóm này đã được chia sẻ với %s.", email))
 			}
 		}
-		if len(st.payload.Hosts) == 0 {
-			return errors.New(i18n.T("Nhóm này chưa có host nào chia sẻ được."))
-		}
 		if !st.exists {
 			s := model.Share{Meta: model.Meta{ID: groupID}, Owner: a.drive.Email(), Key: newShareKey(), Recipients: []model.Recipient{}}
-			raw, err := sealPayload(st.payload, s.Key)
+			_ = a.store.View(func(d *model.Data) error {
+				setPicks(d, &s, hostIDs, time.Now().UnixMilli())
+				return nil
+			})
+			st.payload.Hosts = slices.DeleteFunc(st.payload.Hosts, func(h model.Host) bool {
+				_, picked := pickedAt(&s, h.ID)
+				return !picked
+			})
+			if len(st.payload.Hosts) == 0 {
+				return errors.New(i18n.T("Hãy tích ít nhất một VPS để chia sẻ."))
+			}
+			st.payload = withoutUnused(st.payload)
+			raw, err := vault.SealShare(st.payload, s.Key)
 			if err != nil {
 				return err
 			}
@@ -401,7 +490,7 @@ func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
 			}
 			st.share = s
 		}
-		pid, err := a.drive.ShareWith(ctx, st.share.FileID, email)
+		pid, err := a.drive.ShareWith(ctx, st.share.FileID, email, canEdit)
 		if err != nil {
 			if len(st.share.Recipients) == 0 { // nobody can read it: leave nothing behind
 				undo, cancel := cleanup(ctx)
@@ -410,14 +499,18 @@ func (a *App) ShareGroup(groupID, email string) (ShareInfo, error) {
 			}
 			return err
 		}
-		st.share.Recipients = append(st.share.Recipients, model.Recipient{Email: email, PermissionID: pid, AddedAt: time.Now().UnixMilli()})
+		st.share.Recipients = append(st.share.Recipients, model.Recipient{Email: email, PermissionID: pid, AddedAt: time.Now().UnixMilli(), CanEdit: canEdit})
 		if err := a.saveShare(st.share); err != nil {
 			undo, cancel := cleanup(ctx)
 			defer cancel()
 			_ = a.drive.Revoke(undo, st.share.FileID, pid)
 			return err
 		}
-		a.event(logs.Kind("share"), i18n.T("Chia sẻ nhóm %s", st.payload.GroupName), i18n.T("Đã cho %s xem", email), true)
+		invited := i18n.T("Đã cho %s xem", email)
+		if canEdit {
+			invited = i18n.T("Đã cho %s xem và sửa", email)
+		}
+		a.event(logs.Kind("share"), i18n.T("Chia sẻ nhóm %s", st.payload.GroupName), invited, true)
 		return nil
 	})
 	if err != nil {
@@ -459,20 +552,16 @@ func (a *App) Unshare(groupID, email string) (ShareInfo, error) {
 		// changing it once more would spoil the code the others may have by now.
 		removed := len(keep) < len(st.share.Recipients)
 		if removed {
+			if st.share.OldKey == nil { // the file still has the key before the last change
+				st.share.OldKey = st.share.Key
+			}
 			st.share.Key, st.share.Recipients = newShareKey(), keep
-		}
-		raw, err := sealPayload(st.payload, st.share.Key)
-		if err != nil {
-			return err
-		}
-		if removed {
 			if err := a.saveShare(st.share); err != nil {
 				return err
 			}
 		}
-		a.shares.forget(a, groupID) // if the upload below fails, the worker repeats it
 		result := i18n.T("Đã ngừng với %s", email)
-		if _, err := a.drive.Update(ctx, st.share.FileID, raw); err != nil {
+		if err := a.pushShare(ctx, groupID); err != nil {
 			if !removed {
 				return err
 			}
@@ -498,17 +587,21 @@ func (a *App) JoinShare(code string) error {
 		if !a.drive.LoggedIn() {
 			return errors.New(i18n.T("Hãy đăng nhập Google trước."))
 		}
-		raw, _, err := a.drive.Download(ctx, fileID) // works at once when the file was picked before
+		raw, f, err := a.drive.Download(ctx, fileID) // works at once when the file was picked before
 		if errors.Is(err, gdrive.ErrNotFound) {
 			if _, err = a.drive.PickFile(ctx, a.browse, fileID); err != nil {
 				return err
 			}
-			raw, _, err = a.drive.Download(ctx, fileID)
+			raw, f, err = a.drive.Download(ctx, fileID)
 		}
 		if err != nil {
 			return err
 		}
-		return a.acceptShare(fileID, key, raw)
+		if err := a.acceptShare(fileID, key, raw, f.CanEdit); err != nil {
+			return err
+		}
+		a.markInboxSeen(fileID)
+		return nil
 	})
 }
 
@@ -534,15 +627,15 @@ func (a *App) ImportShareFile(code string) error {
 	if err != nil {
 		return errors.New(i18n.T("Không đọc được file này."))
 	}
-	return a.acceptShare(fileID, key, raw)
+	return a.acceptShare(fileID, key, raw, false)
 }
 
-func (a *App) acceptShare(fileID string, key, raw []byte) error {
+func (a *App) acceptShare(fileID string, key, raw []byte, canEdit bool) error {
 	p, err := vault.OpenShare(raw, key)
 	if err != nil {
 		return err
 	}
-	in := model.Inbox{Meta: model.Meta{ID: fileID}, FileID: fileID, Key: key, Payload: p, FetchedAt: time.Now().UnixMilli()}
+	in := model.Inbox{Meta: model.Meta{ID: fileID}, FileID: fileID, Key: key, Payload: p, FetchedAt: time.Now().UnixMilli(), CanEdit: canEdit}
 	in.Touch()
 	err = a.store.Update(func(d *model.Data) error {
 		for _, s := range d.Shares {
@@ -551,7 +644,10 @@ func (a *App) acceptShare(fileID string, key, raw []byte) error {
 			}
 		}
 		for i := range d.Inboxes {
-			if d.Inboxes[i].ID == in.ID {
+			if old := &d.Inboxes[i]; old.ID == in.ID {
+				if !old.Deleted && canEdit { // a new code: changes made meanwhile stay
+					in.Payload = vault.MergeShared(old.Payload, p)
+				}
 				d.Inboxes[i] = in
 				return nil
 			}
@@ -581,6 +677,8 @@ func (a *App) LeaveShare(groupID string) error {
 // shareWorker uploads shared groups after they change and refreshes received
 // ones. It runs after a successful sync, so a computer that was off for a while
 // does not publish stale data.
+const teamInterval = time.Minute
+
 type shareWorker struct {
 	mu     sync.Mutex
 	wake   chan struct{}
@@ -601,6 +699,10 @@ func (w *shareWorker) start(a *App) {
 			case <-ctx.Done():
 				return
 			case <-wake:
+			case <-time.After(teamInterval): // others may have changed something
+				if !a.drive.LoggedIn() || !a.groupNews(ctx) {
+					continue
+				}
 			}
 			if a.drive.LoggedIn() {
 				a.pushShares(ctx)
@@ -630,14 +732,6 @@ func (w *shareWorker) stop() {
 		cancel()
 		<-done
 	}
-}
-
-func (a *App) shareHashFile() string { return filepath.Join(a.localDir, "shares.json") }
-
-func (w *shareWorker) forget(a *App, groupID string) {
-	h := loadJSON[map[string]string](a.shareHashFile())
-	delete(h, groupID)
-	_ = saveJSON(a.shareHashFile(), h)
 }
 
 func (a *App) pushShares(ctx context.Context) {
@@ -681,43 +775,23 @@ func (a *App) pushShares(ctx context.Context) {
 			a.event(logs.Kind("share"), i18n.T("Ngừng chia sẻ một nhóm đã xóa"), i18n.T("Không còn ai xem được"), true)
 		}
 	}
-	hashes := loadJSON[map[string]string](a.shareHashFile())
-	if hashes == nil {
-		hashes = map[string]string{}
-	}
 	for _, id := range ids {
-		st, err := a.shareState(id)
-		if err != nil || !st.exists || ctx.Err() != nil {
-			continue
+		if ctx.Err() != nil {
+			return
 		}
-		if err := a.checkOwner(st.share); err != nil {
-			a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", st.payload.GroupName), err.Error())
-			continue
-		}
-		plain, err := json.Marshal(st.payload)
-		if err != nil {
-			continue
-		}
-		sum := sha256.New() // keyed with the share key, so the hash file tells nothing
-		sum.Write(st.share.Key)
-		sum.Write(plain)
-		hash := hex.EncodeToString(sum.Sum(nil))
-		if hashes[id] == hash {
-			continue
-		}
-		raw, err := sealPayload(st.payload, st.share.Key)
-		if err != nil {
-			continue
-		}
-		if _, err := a.drive.Update(ctx, st.share.FileID, raw); err != nil {
-			if ctx.Err() == nil && !errors.Is(err, gdrive.ErrOffline) {
-				a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", st.payload.GroupName), err.Error())
+		name := ""
+		_ = a.store.View(func(d *model.Data) error {
+			if g := find(d.Groups, id); g != nil {
+				name = g.Name
 			}
-			continue
+			return nil
+		})
+		err := a.pushShare(ctx, id)
+		if err == nil {
+			a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", name), "")
+		} else if ctx.Err() == nil && !errors.Is(err, gdrive.ErrOffline) {
+			a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", name), err.Error())
 		}
-		a.eventOnce(logs.Kind("share"), "share:"+id, i18n.T("Cập nhật nhóm %s", st.payload.GroupName), "")
-		hashes[id] = hash
-		_ = saveJSON(a.shareHashFile(), hashes)
 	}
 }
 
@@ -733,7 +807,7 @@ func (a *App) pullInboxes(ctx context.Context) {
 	})
 	for _, in := range list {
 		account := a.drive.Email()
-		raw, _, err := a.drive.Download(ctx, in.FileID)
+		raw, f, err := a.drive.Download(ctx, in.FileID)
 		if a.drive.Email() != account {
 			return // the answer says nothing about the account used now
 		}
@@ -750,22 +824,18 @@ func (a *App) pullInboxes(ctx context.Context) {
 			continue
 		}
 		a.markInboxSeen(in.ID)
-		p, err := vault.OpenShare(raw, in.Key)
-		if err != nil {
-			a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, i18n.T("Nhóm %s", in.Payload.GroupName), i18n.T("Cần mã chia sẻ mới từ %s", in.Payload.Owner))
+		title := i18n.T("Nhóm %s", in.Payload.GroupName)
+		if _, err := vault.OpenShare(raw, in.Key); err != nil {
+			a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, title, i18n.T("Cần mã chia sẻ mới từ %s", in.Payload.Owner))
 			continue
 		}
-		a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, i18n.T("Nhóm %s", in.Payload.GroupName), "")
-		if reflect.DeepEqual(p, in.Payload) {
-			continue
-		}
-		_ = a.store.Update(func(d *model.Data) error {
-			if cur := find(d.Inboxes, in.ID); cur != nil {
-				cur.Payload, cur.FetchedAt = p, time.Now().UnixMilli()
-				cur.Touch()
+		if err := a.pullInbox(ctx, in, raw, f); err != nil {
+			if ctx.Err() == nil && !errors.Is(err, gdrive.ErrOffline) {
+				a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, title, err.Error())
 			}
-			return nil
-		})
+			continue
+		}
+		a.eventOnce(logs.Kind("share"), "inbox:"+in.ID, title, "")
 	}
 }
 

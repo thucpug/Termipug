@@ -40,8 +40,19 @@ export interface HostView {
   expiresAt: string;
   lastUsed: number;
   hasPassword: boolean;
+  /** Received from somebody else (no own groups, note or renewal date). */
   readOnly: boolean;
   sharedBy: string;
+  /** Can be changed: own hosts, and received ones with the Edit role. */
+  canEdit: boolean;
+  /** Can be deleted: own hosts, and received ones this user added. */
+  canDelete: boolean;
+  /** Email of somebody else who changed it last; empty when it was this user. */
+  editedBy: string;
+  /** Milliseconds. */
+  editedAt: number;
+  /** Somebody else changed the password and the one before can be restored. */
+  hasPrevPassword: boolean;
 }
 
 export interface HostCheck {
@@ -116,8 +127,13 @@ export interface GroupView {
   count: number;
   shared: boolean;
   recipients: string[];
+  /** Received: cannot be renamed, deleted or shared. */
   readOnly: boolean;
   sharedBy: string;
+  /** Hosts can be added: own groups, and received ones with the Edit role. */
+  canAdd: boolean;
+  /** Hosts of a shared group that the recipients do not see yet. */
+  unshared: number;
 }
 
 export interface HostList {
@@ -189,11 +205,32 @@ export interface Restore {
   email: string;
 }
 
+/** A host of a group, as the share panel lists it. */
+export interface ShareHost {
+  id: string;
+  name: string;
+  addr: string;
+  /** Ticked: the recipients see it. */
+  shared: boolean;
+  /** Logs in with the owner's personal key, so it cannot be shared. */
+  blocked: boolean;
+  /** Email of the recipient who added it; empty when the owner did. */
+  addedBy: string;
+}
+
+export interface ShareRecipient {
+  email: string;
+  addedAt: number;
+  /** Edit role: may add hosts and change them; otherwise view only. */
+  canEdit: boolean;
+}
+
 export interface ShareInfo {
   groupId: string;
   name: string;
   code: string;
-  recipients: { email: string; addedAt: number }[];
+  hosts: ShareHost[];
+  recipients: ShareRecipient[];
   blockedHosts: { id: string; name: string }[];
 }
 
@@ -351,7 +388,11 @@ export interface GoApp {
   SyncNow(): Promise<void>;
   LinkForeign(password: string): Promise<void>;
   ShareInfo(groupID: string): Promise<ShareInfo>;
-  ShareGroup(groupID: string, email: string): Promise<ShareInfo>;
+  /** hostIDs: the hosts to share; ignored once the group is shared. */
+  ShareGroup(groupID: string, email: string, hostIDs: string[], canEdit: boolean): Promise<ShareInfo>;
+  SetRecipientRole(groupID: string, email: string, canEdit: boolean): Promise<ShareInfo>;
+  SetSharedHosts(groupID: string, hostIDs: string[]): Promise<ShareInfo>;
+  RestorePassword(hostID: string): Promise<void>;
   Unshare(groupID: string, email: string): Promise<ShareInfo>;
   JoinShare(code: string): Promise<void>;
   ImportShareFile(code: string): Promise<void>;

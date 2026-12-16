@@ -1,7 +1,9 @@
 package vault
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 
 	"termipug/internal/model"
 
@@ -48,4 +50,38 @@ func OpenShare(raw, key []byte) (model.SharePayload, error) {
 		return model.SharePayload{}, errShareCorrupt
 	}
 	return p, nil
+}
+
+// MergeShared combines two versions of a shared group. Like Merge it is
+// commutative, associative and idempotent.
+func MergeShared(a, b model.SharePayload) model.SharePayload {
+	out := ownerPart(a)
+	if b.OwnerAt > a.OwnerAt || b.OwnerAt == a.OwnerAt && bytes.Compare(canonical(ownerPart(b)), canonical(out)) > 0 {
+		out = ownerPart(b)
+	}
+	out.KnownHosts, out.Commands = slices.Clone(out.KnownHosts), slices.Clone(out.Commands)
+	out.Hosts = cloneHosts(mergeRecords(hosts, a.Hosts, b.Hosts))
+	out.Keys = mergeRecords(keys, a.Keys, b.Keys)
+	return out
+}
+
+func ownerPart(p model.SharePayload) model.SharePayload {
+	p.Hosts, p.Keys = nil, nil
+	if len(p.KnownHosts) == 0 {
+		p.KnownHosts = []model.KnownHost{}
+	}
+	if len(p.Commands) == 0 {
+		p.Commands = nil
+	}
+	return p
+}
+
+// SameShared tells whether two versions of a shared group are equal.
+func SameShared(a, b model.SharePayload) bool { return bytes.Equal(canonical(a), canonical(b)) }
+
+// SameOwnerPart compares what the owner writes, leaving out when.
+func SameOwnerPart(a, b model.SharePayload) bool {
+	a, b = ownerPart(a), ownerPart(b)
+	a.OwnerAt, b.OwnerAt = 0, 0
+	return SameShared(a, b)
 }

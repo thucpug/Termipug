@@ -47,7 +47,14 @@ type Host struct {
 	OSManual    bool     `json:"osManual,omitempty"` // true: the user picked OS, do not overwrite
 	Note        string   `json:"note,omitempty"`
 	LegacyAlgos bool     `json:"legacyAlgos,omitempty"`
-	ExpiresAt   string   `json:"expiresAt,omitempty"` // rental end as a calendar date "2006-01-02"; empty = unknown
+
+	// For hosts in shared groups, see app_team.go.
+	ConnAt       int64  `json:"connAt,omitempty"`   // last change of address or login, Unix ms
+	EditedBy     string `json:"editedBy,omitempty"` // who made that change
+	EditedAt     int64  `json:"editedAt,omitempty"`
+	AddedBy      string `json:"addedBy,omitempty"`      // not the owner of the group
+	PrevPassword string `json:"prevPassword,omitempty"` // before somebody changed it
+	ExpiresAt    string `json:"expiresAt,omitempty"`    // rental end as a calendar date "2006-01-02"; empty = unknown
 }
 
 // Groups returns the ids of all groups the host is in.
@@ -122,12 +129,22 @@ type Share struct {
 	Owner      string      `json:"owner,omitempty"` // Google account holding the file
 	Key        []byte      `json:"key"`             // 32 random bytes encrypting the shared file
 	Recipients []Recipient `json:"recipients"`
+	OldKey     []byte      `json:"oldKey,omitempty"` // the key before, until the file is written with the new one
+	Picked     bool        `json:"picked,omitempty"` // Picks counts; before, every host was shared
+	Picks      []Pick      `json:"picks,omitempty"`
+}
+
+// Pick is a host the owner has ticked for sharing.
+type Pick struct {
+	HostID string `json:"hostId"`
+	At     int64  `json:"at"`
 }
 
 type Recipient struct {
 	Email        string `json:"email"`
 	PermissionID string `json:"permissionId"`
 	AddedAt      int64  `json:"addedAt"`
+	CanEdit      bool   `json:"canEdit,omitempty"` // the role on Drive: writer, not reader
 }
 
 // Inbox is a group somebody shared with this user. Read-only.
@@ -137,9 +154,12 @@ type Inbox struct {
 	Key       []byte       `json:"key"`
 	Payload   SharePayload `json:"payload"`
 	FetchedAt int64        `json:"fetchedAt"`
+	CanEdit   bool         `json:"canEdit,omitempty"` // the role on Drive
 }
 
-// SharePayload is the plaintext of a shared file.
+// SharePayload is the plaintext of a shared file. Hosts and Keys are merged per
+// record, deleted ones included. The rest is written by the owner alone and the
+// version with the highest OwnerAt counts.
 type SharePayload struct {
 	GroupName  string      `json:"groupName"`
 	Owner      string      `json:"owner"`
@@ -147,7 +167,7 @@ type SharePayload struct {
 	Keys       []Key       `json:"keys"`
 	KnownHosts []KnownHost `json:"knownHosts"`
 	Commands   []Command   `json:"commands,omitempty"`
-	UpdatedAt  int64       `json:"updatedAt"`
+	OwnerAt    int64       `json:"ownerAt,omitempty"`
 }
 
 type Settings struct {

@@ -53,6 +53,7 @@ type fakeFile struct {
 	data                  []byte
 	rev                   int
 	perms                 map[string]string // permission id -> email
+	writers               map[string]bool   // emails that may change the content
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
@@ -146,13 +147,14 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request, body []byte) 
 		return
 	}
 	f := g.files[i]
-	if r.Method != "GET" && f.owner != email {
+	content := r.Method == "PATCH" && len(parts) == 2
+	if r.Method != "GET" && f.owner != email && !(content && f.writers[email]) {
 		refuse(w, 403, "insufficientFilePermissions")
 		return
 	}
 	switch {
 	case r.Method == "POST":
-		var p struct{ EmailAddress string }
+		var p struct{ EmailAddress, Role string }
 		_ = json.Unmarshal(body, &p)
 		if strings.HasPrefix(p.EmailAddress, "khong-co") {
 			refuse(w, 400, "invalidSharingRequest")
@@ -160,6 +162,7 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request, body []byte) 
 		}
 		id := g.next("perm")
 		f.perms[id] = p.EmailAddress
+		f.writers[p.EmailAddress] = p.Role == "writer"
 		reply(map[string]string{"id": id})
 	case r.Method == "DELETE" && len(parts) == 4:
 		if f.perms[parts[3]] == "" {
@@ -171,6 +174,15 @@ func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request, body []byte) 
 	case r.Method == "DELETE":
 		g.files = slices.Delete(g.files, i, i+1)
 		w.WriteHeader(204)
+	case r.Method == "PATCH" && !content:
+		var p struct{ Role string }
+		_ = json.Unmarshal(body, &p)
+		if f.perms[parts[3]] == "" {
+			refuse(w, 404, "notFound")
+			return
+		}
+		f.writers[f.perms[parts[3]]] = p.Role == "writer"
+		reply(map[string]string{"id": parts[3]})
 	case r.Method == "PATCH":
 		f.data, f.rev = body, f.rev+1
 		reply(f.resource(email))
@@ -201,7 +213,7 @@ func (g *fakeGoogle) create(w http.ResponseWriter, r *http.Request, email string
 		return
 	}
 	data, _ := io.ReadAll(p)
-	f := &fakeFile{id: meta.ID, name: meta.Name, owner: email, kind: meta.AppProperties["termipug"], data: data, rev: 1, perms: map[string]string{}}
+	f := &fakeFile{id: meta.ID, name: meta.Name, owner: email, kind: meta.AppProperties["termipug"], data: data, rev: 1, perms: map[string]string{}, writers: map[string]bool{}}
 	g.files = append(g.files, f)
 	_ = json.NewEncoder(w).Encode(f.resource(email))
 }
@@ -220,7 +232,8 @@ func (g *fakeGoogle) visible(f *fakeFile, email string) bool {
 
 func (f *fakeFile) resource(viewer string) map[string]any {
 	return map[string]any{"id": f.id, "name": f.name, "headRevisionId": fmt.Sprint("rev-", f.rev),
-		"createdTime": "2026-01-01T00:00:00Z", "modifiedTime": "2026-01-01T00:00:00Z", "ownedByMe": f.owner == viewer}
+		"createdTime": "2026-01-01T00:00:00Z", "modifiedTime": "2026-01-01T00:00:00Z", "ownedByMe": f.owner == viewer,
+		"capabilities": map[string]bool{"canEdit": f.owner == viewer || f.writers[viewer]}}
 }
 
 // list returns copies of the files of one kind.
@@ -403,7 +416,33 @@ func (p *pc) refreshed(what string, ok func() bool) {
 
 // uploaded says whether the worker is done with the group.
 func (p *pc) uploaded(group string) func() bool {
-	return func() bool { return loadJSON[map[string]string](p.shareHashFile())[group] != "" }
+	return func() bool {
+		id := ""
+		_ = p.store.View(func(d *model.Data) error {
+			if s := find(d.Shares, group); s != nil {
+				id = s.FileID
+			}
+			return nil
+		})
+		p.App.mu.Lock()
+		defer p.App.mu.Unlock()
+		return id != "" && p.revisions[id] != ""
+	}
+}
+
+// shareAll shares every host of the group for viewing.
+func (p *pc) shareAll(group, email string) (ShareInfo, error) {
+	return p.ShareGroup(group, email, p.hostIDs(group), false)
+}
+
+func (p *pc) hostIDs(group string) (ids []string) {
+	l, _ := p.List() // empty while the vault is locked
+	for _, h := range l.Hosts {
+		if slices.Contains(h.GroupIDs, group) {
+			ids = append(ids, h.ID)
+		}
+	}
+	return ids
 }
 
 // stall makes the first request matching want wait until its context ends or
@@ -674,7 +713,7 @@ func sharedAs(t *testing.T, g *fakeGoogle, code, name string) func() bool {
 func TestSharing(t *testing.T) {
 	g := newFakeGoogle(t)
 	o, group, h := shareSetup(t, g)
-	info, err := o.ShareGroup(group, "Lan@Example.com ")
+	info, err := o.shareAll(group, "Lan@Example.com ")
 	if err != nil || info.Code == "" || len(info.Recipients) != 1 || info.Recipients[0].Email != lan {
 		t.Fatalf("%+v %v", info, err)
 	}
@@ -682,7 +721,7 @@ func TestSharing(t *testing.T) {
 		t.Fatalf("blocked: %+v", info.BlockedHosts)
 	}
 	for _, bad := range []string{lan, owner, "khong phai email"} {
-		if _, err := o.ShareGroup(group, bad); err == nil {
+		if _, err := o.shareAll(group, bad); err == nil {
 			t.Errorf("shared with %q", bad)
 		}
 	}
@@ -714,7 +753,7 @@ func TestSharing(t *testing.T) {
 	}
 
 	// A second recipient, who uses the downloaded file first.
-	both, err := o.ShareGroup(group, minh)
+	both, err := o.shareAll(group, minh)
 	if err != nil || both.Code != info.Code || len(both.Recipients) != 2 {
 		t.Fatalf("%+v %v", both, err)
 	}
@@ -777,7 +816,7 @@ func TestSharing(t *testing.T) {
 	eventually(t, "minh is told why", func() bool { return m.logged("đã ngừng chia sẻ") == 1 })
 
 	// Sharing once more starts from scratch.
-	second, err := o.ShareGroup(group, lan)
+	second, err := o.shareAll(group, lan)
 	if err != nil || second.Code == one.Code || len(second.Recipients) != 1 {
 		t.Fatalf("%+v %v", second, err)
 	}
@@ -795,7 +834,7 @@ func TestSharing(t *testing.T) {
 func TestFailedInvitationLeavesNothing(t *testing.T) {
 	g := newFakeGoogle(t)
 	o, group, _ := shareSetup(t, g)
-	if _, err := o.ShareGroup(group, "khong-co@example.com"); err == nil {
+	if _, err := o.shareAll(group, "khong-co@example.com"); err == nil {
 		t.Fatal("no error")
 	}
 	if n := len(g.list(gdrive.KindShare)); n != 0 {
@@ -803,20 +842,20 @@ func TestFailedInvitationLeavesNothing(t *testing.T) {
 	}
 	// The network breaks between creating the file and inviting.
 	o.failFrom(isCall("POST", "/permissions"))
-	if _, err := o.ShareGroup(group, lan); !isOffline(err) {
+	if _, err := o.shareAll(group, lan); !isOffline(err) {
 		t.Fatalf("%v", err)
 	}
 	o.online()
 	if l, _ := o.List(); l.Groups[0].Shared {
 		t.Fatal("shown as shared")
 	}
-	if info, err := o.ShareGroup(group, lan); err != nil || len(info.Recipients) != 1 {
+	if info, err := o.shareAll(group, lan); err != nil || len(info.Recipients) != 1 {
 		t.Fatalf("second try: %+v %v", info, err)
 	}
 	_, err := o.Unshare(group, "")
 	o.must(err)
 	o.failFrom(isCall("POST", "/permissions"))
-	if _, err := o.ShareGroup(group, lan); !isOffline(err) {
+	if _, err := o.shareAll(group, lan); !isOffline(err) {
 		t.Fatalf("%v", err)
 	}
 	o.must(o.DeleteGroup(group))
@@ -835,16 +874,16 @@ func TestSharingOffline(t *testing.T) {
 
 	o, group, h := shareSetup(t, g)
 	o.down.Store(true)
-	if _, err := o.ShareGroup(group, lan); !isOffline(err) {
+	if _, err := o.shareAll(group, lan); !isOffline(err) {
 		t.Errorf("share: %v", err)
 	}
 	if err := o.SyncNow(); !isOffline(err) || o.Status().Sync.State != "offline" {
 		t.Errorf("sync: %v", err)
 	}
 	o.online()
-	_, err := o.ShareGroup(group, lan)
+	_, err := o.shareAll(group, lan)
 	o.must(err)
-	info, err := o.ShareGroup(group, minh)
+	info, err := o.shareAll(group, minh)
 	o.must(err)
 
 	l := loggedIn(t, g, lan)
@@ -901,7 +940,7 @@ func TestSharingOffline(t *testing.T) {
 func TestAnotherAccount(t *testing.T) {
 	g := newFakeGoogle(t)
 	o, group, _ := shareSetup(t, g)
-	info, err := o.ShareGroup(group, lan)
+	info, err := o.shareAll(group, lan)
 	o.must(err)
 	l := loggedIn(t, g, lan)
 	l.must(l.JoinShare(info.Code))
@@ -924,7 +963,7 @@ func TestAnotherAccount(t *testing.T) {
 			t.Fatalf("unshare %q from the wrong account: %v", email, err)
 		}
 	}
-	if _, err := o.ShareGroup(group, minh); err == nil {
+	if _, err := o.shareAll(group, minh); err == nil {
 		t.Fatal("shared from the wrong account")
 	}
 	if f := g.list(gdrive.KindShare); len(f) != 1 || len(f[0].perms) != 1 {
@@ -946,7 +985,7 @@ func TestDeletedGroupStopsBeingShared(t *testing.T) {
 	o2.must(err)
 	o2.must(o2.Unlock(testMaster, false, false))
 	o2.sync()
-	_, err = o.ShareGroup(group, lan)
+	_, err = o.shareAll(group, lan)
 	o.must(err)
 	o2.must(o2.DeleteGroup(group))
 	o.sync()
@@ -998,11 +1037,11 @@ func TestLockWhileGoogleIsBusy(t *testing.T) {
 			return o.SyncNow()
 		}},
 		"share, creating": {isCall("POST", "/upload/"), false, func(o *pc, group string, _ HostView) error {
-			_, err := o.ShareGroup(group, lan)
+			_, err := o.shareAll(group, lan)
 			return err
 		}},
 		"share, inviting": {isCall("POST", "/permissions"), false, func(o *pc, group string, _ HostView) error {
-			_, err := o.ShareGroup(group, lan)
+			_, err := o.shareAll(group, lan)
 			return err
 		}},
 		"unshare": {isCall("DELETE", "/permissions"), true, func(o *pc, group string, _ HostView) error {
@@ -1030,7 +1069,7 @@ func TestLockWhileGoogleIsBusy(t *testing.T) {
 			g := newFakeGoogle(t)
 			o, group, h := shareSetup(t, g)
 			if tc.shared {
-				_, err := o.ShareGroup(group, lan)
+				_, err := o.shareAll(group, lan)
 				o.must(err)
 				o.refreshed("settled", o.uploaded(group))
 			}
@@ -1112,7 +1151,7 @@ func TestLockDuringLinkForeign(t *testing.T) {
 func TestUserActionGoesBeforeBackgroundUpload(t *testing.T) {
 	g := newFakeGoogle(t)
 	o, group, h := shareSetup(t, g)
-	info, err := o.ShareGroup(group, lan)
+	info, err := o.shareAll(group, lan)
 	o.must(err)
 	o.refreshed("settled", o.uploaded(group))
 	reached, release := o.stall(isCall("PATCH", "/"+g.list(gdrive.KindShare)[0].id))
@@ -1121,7 +1160,7 @@ func TestUserActionGoesBeforeBackgroundUpload(t *testing.T) {
 	o.sync()
 	within("upload", func() { <-reached })
 	within("ShareGroup", func() {
-		if _, err := o.ShareGroup(group, minh); err != nil {
+		if _, err := o.shareAll(group, minh); err != nil {
 			t.Error(err)
 		}
 	})
@@ -1153,7 +1192,7 @@ func TestOneGoogleFlowAtATimeAndCancel(t *testing.T) {
 func TestLockUnlockStress(t *testing.T) {
 	g := newFakeGoogle(t)
 	o, group, h := shareSetup(t, g)
-	_, err := o.ShareGroup(group, lan)
+	_, err := o.shareAll(group, lan)
 	o.must(err)
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -1162,7 +1201,7 @@ func TestLockUnlockStress(t *testing.T) {
 			_, _ = o.SaveHost(HostInput{ID: h.ID, Name: fmt.Sprint("n", i), Addr: h.Addr, Port: 22, User: "root", GroupIDs: []string{group}, Auth: h.Auth})
 		},
 		func(int) { _ = o.SyncNow() },
-		func(int) { _, _ = o.ShareGroup(group, minh); _, _ = o.Unshare(group, minh) },
+		func(int) { _, _ = o.shareAll(group, minh); _, _ = o.Unshare(group, minh) },
 		func(int) { _, _ = o.List(); _ = o.Status(); _, _ = o.Logs() },
 		func(int) { o.shares.kick(); o.CancelGoogle() },
 	} {

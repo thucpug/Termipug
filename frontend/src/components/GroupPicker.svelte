@@ -3,16 +3,25 @@
   import type { GroupView } from '../lib/types';
   import Icon from './Icon.svelte';
 
-  // Looks like a select, opens a list of checkboxes: a host can be in several groups.
-  let { id, groups, value = $bindable() }: { id: string; groups: GroupView[]; value: string[] } = $props();
+  // Looks like a select, opens a list of checkboxes: a host can be in several of its
+  // own groups, or in one group shared with this user, never both.
+  let {
+    id,
+    groups,
+    received = [],
+    value = $bindable(),
+  }: { id: string; groups: GroupView[]; received?: GroupView[]; value: string[] } = $props();
 
   let open = $state(false);
   let box: HTMLDivElement;
 
-  const names = $derived(groups.filter((g) => value.includes(g.id)).map((g) => g.name));
+  const names = $derived([...groups, ...received].filter((g) => value.includes(g.id)).map((g) => g.name));
+  const receivedIds = $derived(new Set(received.map((g) => g.id)));
 
   function toggle(g: string) {
-    value = value.includes(g) ? value.filter((x) => x !== g) : [...value, g];
+    if (value.includes(g)) value = value.filter((x) => x !== g);
+    else if (receivedIds.has(g)) value = [g];
+    else value = [...value.filter((x) => !receivedIds.has(x)), g];
   }
 
   function outside(e: PointerEvent) {
@@ -47,6 +56,18 @@
       {:else}
         <p>{t('Chưa có nhóm nào. Tạo nhóm ở màn hình Hosts.')}</p>
       {/each}
+      {#if received.length}
+        <div class="sub" role="group" aria-labelledby="{id}-rcv">
+          <span class="h" id="{id}-rcv">{t('Nhóm được chia sẻ cho bạn')}</span>
+          {#each received as g (g.id)}
+            <label title={g.sharedBy || undefined}>
+              <input type="checkbox" checked={value.includes(g.id)} onchange={() => toggle(g.id)} />
+              <span class="n">{g.name}</span>
+              <Icon name="people" size={14} stroke="#A3A6AE" label={g.sharedBy ? t('{0} chia sẻ cho bạn', g.sharedBy) : t('Một người chia sẻ cho bạn')} />
+            </label>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -58,7 +79,7 @@
   .none { color: var(--text-4); }
   .show svg { flex: none; }
   .list {
-    position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: max(100%, 200px); max-width: 300px; max-height: 260px; overflow-y: auto; padding: 5px;
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: max(100%, 220px); max-width: 300px; max-height: 280px; overflow-y: auto; padding: 5px;
     border-radius: var(--r-box); background: #26282e; border: 1px solid var(--line-mid); box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
   }
   label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: var(--r-ghost); cursor: pointer; }
@@ -66,4 +87,6 @@
   label input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
   .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   p { padding: 8px 10px; font-size: 13px; color: var(--text-4); }
+  .sub { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line-mid); }
+  .h { display: block; padding: 4px 10px 2px; font-size: 12px; font-weight: 600; color: var(--text-4); }
 </style>

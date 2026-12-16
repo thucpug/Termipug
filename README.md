@@ -36,7 +36,7 @@ A small, fast SSH manager for Windows. One exe, an encrypted list of your server
 
 **Sync and sharing**
 - Log in with Google on another computer and your list is back
-- Share a group with another Gmail account. They can view and connect, not edit, and get your changes automatically
+- Share a group with other Gmail accounts, each as View (connect and use saved commands) or Edit (also add hosts to the group and change them, for everyone in it). You choose which VPS of the group are shared, and everybody gets the changes automatically
 
 The interface is in English and Vietnamese: switch with **EN | VI** in the title bar.
 

@@ -419,7 +419,7 @@ func (at *attempt) run() {
 		at.Closed(err)
 		return
 	}
-	t.DetectOS = !r.host.OSManual && !r.readOnly
+	t.DetectOS = !r.host.OSManual && (!r.readOnly || r.host.OS == "")
 	ls.mu.Lock()
 	if !ls.live(at) {
 		ls.mu.Unlock()
@@ -550,8 +550,9 @@ func (at *attempt) Opened() {
 	if save {
 		_ = a.store.Update(func(d *model.Data) error {
 			if h := find(d.Hosts, r.host.ID); h != nil {
+				before := *h
 				h.Password, h.Auth, h.KeyID = pw, model.AuthPassword, ""
-				h.Touch()
+				a.changed(d, h, before)
 			}
 			return nil
 		})
@@ -607,6 +608,20 @@ func (a *App) saveOS(hostID, os string) {
 	if os == "" {
 		return
 	}
+	if inID, id, ok := receivedID(hostID); ok { // added by somebody who could not know
+		_ = a.store.Update(func(d *model.Data) error {
+			in := find(d.Inboxes, inID)
+			if !a.canEditInbox(in) {
+				return nil
+			}
+			if h := find(in.Payload.Hosts, id); h != nil && h.OS == "" {
+				h.OS, h.UpdatedAt = os, h.UpdatedAt+1
+				in.Touch()
+			}
+			return nil
+		})
+		return
+	}
 	same := false
 	_ = a.store.View(func(d *model.Data) error {
 		h := find(d.Hosts, hostID)
@@ -618,6 +633,7 @@ func (a *App) saveOS(hostID, os string) {
 	}
 	_ = a.store.Update(func(d *model.Data) error {
 		if h := find(d.Hosts, hostID); h != nil && !h.OSManual {
+			keepConn(h)
 			h.OS = os
 			h.Touch()
 		}

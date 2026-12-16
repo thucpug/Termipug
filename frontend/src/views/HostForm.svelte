@@ -9,7 +9,7 @@
   import { t } from '../lib/i18n.svelte';
   import { app, closePanel, go, loadList, openHost, toast } from '../lib/state.svelte';
   import { addMonths, addYears, isDate } from '../lib/expiry';
-  import { keyTypeName } from '../lib/text';
+  import { fmtSyncTime, keyTypeName } from '../lib/text';
   import type { AuthKind, HostInput, KeyView } from '../lib/types';
 
   let { id }: { id: string } = $props();
@@ -17,13 +17,17 @@
   // svelte-ignore state_referenced_locally
   const orig = id ? app.hostById(id) : undefined;
   const editing = !!orig;
+  // A host of a group somebody shared with this user.
+  const theirs = !!orig?.readOnly;
+  // svelte-ignore state_referenced_locally
+  const cur = app.groupById(app.group);
 
   let name = $state(orig?.name ?? '');
   let osChoice = $state(orig?.osManual ? orig.os : '');
   let addr = $state(orig?.addr ?? '');
   let port = $state(String(orig?.port ?? 22));
   let user = $state(orig?.user ?? 'root');
-  let groupIds = $state<string[]>(orig?.groupIds ?? (app.groupById(app.group)?.readOnly === false ? [app.group] : []));
+  let groupIds = $state<string[]>(orig?.groupIds ?? (cur && (!cur.readOnly || cur.canAdd) ? [cur.id] : []));
   let auth = $state<AuthKind>(orig?.auth ?? 'password');
   let keyId = $state(orig?.keyId ?? '');
   let password = $state('');
@@ -40,15 +44,27 @@
   let installMsg = $state('');
   let fieldErr = $state<Record<string, string>>({});
   let confirmDelete = $state(false);
+  let confirmPrev = $state(false);
+  let hasPrev = $state(orig?.hasPrevPassword ?? false);
 
   const groups = $derived(app.groups.filter((g) => !g.readOnly));
+  // A new host may go into a group shared with this user instead of its own groups.
+  const received = $derived(editing ? [] : app.groups.filter((g) => g.readOnly && g.canAdd));
+  /** The shared group whose members all see this host, if it is in one. */
+  const sharedGroup = $derived(theirs ? app.groupById(orig!.groupIds[0]) : received.find((g) => groupIds.includes(g.id)));
+  const forGroup = $derived(theirs || !!sharedGroup);
   const mk = $derived(app.machineKey);
 
   const AUTH: { k: AuthKind; label: string }[] = $derived([
     { k: 'password', label: t('Mật khẩu') },
-    { k: 'machine', label: t('Key máy này') },
+    ...(forGroup ? [] : [{ k: 'machine' as AuthKind, label: t('Key máy này') }]),
     { k: 'vault', label: t('Key trong vault') },
   ]);
+
+  // This computer's key cannot work for the others in the group.
+  $effect(() => {
+    if (forGroup && auth === 'machine') auth = 'password';
+  });
 
   $effect(() => {
     api.Keys().then((k) => {
@@ -95,9 +111,9 @@
       password: pwTouched ? password : editing ? null : password,
       os: manual ? osChoice : (orig?.osManual ? '' : (orig?.os ?? '')),
       osManual: manual,
-      note: note.trim(),
+      note: forGroup ? '' : note.trim(),
       legacyAlgos: legacy,
-      expiresAt,
+      expiresAt: forGroup ? '' : expiresAt,
     };
   }
 
@@ -105,12 +121,24 @@
     if (busy || !validate()) return;
     busy = true;
     error = '';
+    const before = new Map(app.groups.map((g) => [g.id, g.unshared ?? 0]));
     try {
       const v = await api.SaveHost(input());
       await loadList();
       closePanel();
+      // Put into a group the user shares, but not ticked there yet: the recipients do not see it.
+      const hidden = v.groupIds
+        .filter((g) => !orig?.groupIds.includes(g))
+        .map((g) => app.groupById(g))
+        .find((g) => g && !g.readOnly && g.shared && (g.unshared ?? 0) > (before.get(g.id) ?? 0));
+      if (hidden)
+        toast(() =>
+          editing
+            ? t('Đã lưu {0}, nhưng người nhận nhóm {1} chưa thấy host này cho tới khi bạn tích nó trong Chia sẻ.', v.name, hidden.name)
+            : t('Đã thêm {0}, nhưng người nhận nhóm {1} chưa thấy host này cho tới khi bạn tích nó trong Chia sẻ.', v.name, hidden.name),
+        );
       if (connect) await openHost(v);
-      else toast(() => (editing ? t('Đã lưu {0}.', v.name) : t('Đã thêm {0}.', v.name)));
+      else if (!hidden) toast(() => (editing ? t('Đã lưu {0}.', v.name) : t('Đã thêm {0}.', v.name)));
     } catch (e) {
       error = errText(e);
     } finally {
@@ -147,6 +175,12 @@
     <h1 id="hf-title">{editing ? t('Sửa host') : t('Thêm host')}</h1>
     <button class="ghost icon-btn" type="button" aria-label={t('Đóng')} onclick={closePanel}><Icon name="close" size={17} /></button>
   </div>
+  {#if orig?.editedBy}
+    <p class="edited">{t('{0} sửa lúc {1}', orig.editedBy, fmtSyncTime(orig.editedAt))}</p>
+  {/if}
+  {#if sharedGroup}
+    <div class="note-info"><Icon name="people" size={16} stroke="#7CC4D8" /><span>{t('Cả nhóm {0} sẽ thấy host này và mật khẩu của nó.', sharedGroup.name)}</span></div>
+  {/if}
 
   <form
     class="form"
@@ -190,8 +224,13 @@
         {#if fieldErr.user}<span class="err" id="hu-err">{fieldErr.user}</span>{/if}
       </div>
       <div class="field">
-        <label for="hg">{t('Nhóm')}</label>
-        <GroupPicker id="hg" {groups} bind:value={groupIds} />
+        {#if theirs}
+          <span class="label">{t('Nhóm')}</span>
+          <span class="input fixed" title={sharedGroup?.sharedBy ? t('{0} chia sẻ cho bạn', sharedGroup.sharedBy) : undefined}>{sharedGroup?.name ?? ''}</span>
+        {:else}
+          <label for="hg">{t('Nhóm')}</label>
+          <GroupPicker id="hg" {groups} {received} bind:value={groupIds} />
+        {/if}
       </div>
     </div>
 
@@ -214,6 +253,9 @@
           onreveal={reveal}
           oninput={() => (pwTouched = true)}
         />
+        {#if hasPrev}
+          <button class="linkbtn small" type="button" onclick={() => (confirmPrev = true)}>{t('Dùng lại mật khẩu trước')}</button>
+        {/if}
       </div>
     {:else if auth === 'machine'}
       <div class="mach">
@@ -232,6 +274,7 @@
         <label for="hk">{t('Key trong vault')}</label>
         <select id="hk" class="input" value={keyId} onchange={onKeySelect} aria-invalid={!!fieldErr.key} aria-describedby="hk-err">
           {#if !keys.length}<option value="">{t('Chưa có key nào')}</option>{/if}
+          {#if keyId && !keys.some((k) => k.id === keyId)}<option value={keyId}>{t('Key đang dùng')}</option>{/if}
           {#each keys as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
           <option value="__import">{t('Thêm key từ file…')}</option>
         </select>
@@ -249,6 +292,7 @@
       {/if}
     {/if}
 
+    {#if !forGroup}
     <div class="row">
       <div class="field exp">
         <label for="he">{t('Ngày hết hạn')}</label>
@@ -267,6 +311,7 @@
         <textarea id="ht" class="input" rows="3" bind:value={note} placeholder={t('Ví dụ: nhà cung cấp, gói cước')}></textarea>
       </div>
     </div>
+    {/if}
 
     <label class="check" for="old">
       <input id="old" type="checkbox" bind:checked={legacy} />
@@ -281,8 +326,8 @@
         <button class="btn primary" type="submit" disabled={busy}>{t('Lưu')}</button>
         <button class="btn" type="button" onclick={() => save(true)} disabled={busy}>{t('Lưu và kết nối')}</button>
       </div>
-      {#if editing}
-        <button class="btn danger" type="button" onclick={() => (confirmDelete = true)} disabled={busy}>{t('Xóa')}</button>
+      {#if editing && (!theirs || orig?.canDelete)}
+        <button class="btn danger" type="button" onclick={() => (confirmDelete = true)} disabled={busy}>{theirs ? t('Xóa khỏi nhóm') : t('Xóa')}</button>
       {/if}
     </div>
   </form>
@@ -290,15 +335,34 @@
 
 {#if confirmDelete && orig}
   <Confirm
-    title={t('Xóa {0}?', orig.name)}
-    text={t('Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được.')}
-    action={t('Xóa host')}
+    title={theirs ? t('Xóa {0} khỏi nhóm {1}?', orig.name, sharedGroup?.name ?? '') : t('Xóa {0}?', orig.name)}
+    text={theirs
+      ? t('Mọi người trong nhóm {0} sẽ mất host này, kể cả mật khẩu đã lưu. Không hoàn tác được.', sharedGroup?.name ?? '')
+      : t('Host này sẽ bị xóa khỏi danh sách, kể cả mật khẩu đã lưu. Không hoàn tác được.')}
+    action={theirs ? t('Xóa khỏi nhóm') : t('Xóa host')}
     run={async () => {
       await api.DeleteHost(orig.id);
       closePanel();
       await loadList();
     }}
     onclose={() => (confirmDelete = false)}
+  />
+{/if}
+
+{#if confirmPrev && orig}
+  <Confirm
+    title={t('Dùng lại mật khẩu trước của {0}?', orig.name)}
+    text={t('Host này quay về mật khẩu đã lưu trước lần đổi gần nhất. Mọi người trong nhóm cũng dùng mật khẩu đó.')}
+    action={t('Dùng lại mật khẩu trước')}
+    run={async () => {
+      await api.RestorePassword(orig.id);
+      await loadList();
+      hasPrev = app.hostById(orig.id)?.hasPrevPassword ?? false;
+      password = '';
+      pwTouched = false;
+      toast(() => t('Đã dùng lại mật khẩu trước của {0}.', orig.name));
+    }}
+    onclose={() => (confirmPrev = false)}
   />
 {/if}
 
@@ -312,6 +376,10 @@
   .mach { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .mach .note-info .linkbtn { color: var(--accent); }
   .hint { font-size: 13px; color: var(--text-4); }
+  .edited { margin-top: -6px; font-size: 13px; color: var(--text-4); overflow-wrap: anywhere; }
+  .note-info :global(svg) { flex: none; margin-top: 1px; }
+  .fixed { display: block; line-height: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); background: transparent; }
+  .small { align-self: flex-start; font-size: 13px; }
   .ok { color: var(--info-text); font-size: 13px; }
   /* Renewal date beside the note, the usual edit (+1) right under it. */
   .row > .exp { flex: 0 0 158px; }

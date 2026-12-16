@@ -190,6 +190,10 @@ export function ReorderGroups(arg1) {
   return window['go']['main']['App']['ReorderGroups'](arg1);
 }
 
+export function RestorePassword(arg1) {
+  return window['go']['main']['App']['RestorePassword'](arg1);
+}
+
 export function RevealPassword(arg1) {
   return window['go']['main']['App']['RevealPassword'](arg1);
 }
@@ -242,12 +246,20 @@ export function SetLanguage(arg1) {
   return window['go']['main']['App']['SetLanguage'](arg1);
 }
 
+export function SetRecipientRole(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetRecipientRole'](arg1, arg2, arg3);
+}
+
 export function SetRemember(arg1) {
   return window['go']['main']['App']['SetRemember'](arg1);
 }
 
-export function ShareGroup(arg1, arg2) {
-  return window['go']['main']['App']['ShareGroup'](arg1, arg2);
+export function SetSharedHosts(arg1, arg2) {
+  return window['go']['main']['App']['SetSharedHosts'](arg1, arg2);
+}
+
+export function ShareGroup(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['ShareGroup'](arg1, arg2, arg3, arg4);
 }
 
 export function ShareInfo(arg1) {

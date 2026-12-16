@@ -342,7 +342,7 @@ func TestFileLifecycle(t *testing.T) {
 	if _, _, err := b.Download(ctx, f.ID); err != ErrNotFound {
 		t.Error("bob before sharing:", err)
 	}
-	perm, err := a.ShareWith(ctx, f.ID, " "+bob+" ")
+	perm, err := a.ShareWith(ctx, f.ID, " "+bob+" ", false)
 	if err != nil || perm == "" {
 		t.Fatal(perm, err)
 	}
@@ -386,7 +386,7 @@ func TestShareEmailValidation(t *testing.T) {
 	login(t, g, c, alice)
 	for _, e := range []string{"", "bob", "bob@", "bob@gmail", "bob@gmail.", "@gmail.com", "Bob <bob@gmail.com>",
 		"a b@gmail.com", "bob@gmail.com, x@y.com", "ALICE@gmail.com"} {
-		if _, err := c.ShareWith(t.Context(), "file-000001", e); err == nil || err == ErrNotFound {
+		if _, err := c.ShareWith(t.Context(), "file-000001", e, false); err == nil || err == ErrNotFound {
 			t.Errorf("%q accepted", e)
 		}
 	}

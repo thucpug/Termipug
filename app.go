@@ -65,6 +65,8 @@ type App struct {
 
 	lang string // see app_lang.go
 
+	revisions map[string]string // of group files, see groupNews
+
 	checking sync.Mutex // one round of CheckHosts at a time
 
 	history      []HistoryEntry // commands for suggestions, oldest first
@@ -110,15 +112,16 @@ func appDirs() (data, local string) {
 
 func newApp(dataDir, localDir string) *App {
 	a := &App{
-		ctx:      context.Background(),
-		dataDir:  dataDir,
-		localDir: localDir,
-		store:    vault.New(dataDir),
-		emit:     func(string, ...any) {},
-		browse:   func(string) {},
-		sessions: map[string]*liveSession{},
-		noted:    map[string]noted{},
-		sync:     gdrive.State{State: "off"},
+		ctx:       context.Background(),
+		dataDir:   dataDir,
+		localDir:  localDir,
+		store:     vault.New(dataDir),
+		emit:      func(string, ...any) {},
+		browse:    func(string) {},
+		sessions:  map[string]*liveSession{},
+		noted:     map[string]noted{},
+		revisions: map[string]string{},
+		sync:      gdrive.State{State: "off"},
 	}
 	a.lastUsed = loadJSON[map[string]int64](a.usageFile())
 	if a.lastUsed == nil {

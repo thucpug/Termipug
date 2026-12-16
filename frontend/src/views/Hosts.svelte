@@ -32,7 +32,7 @@
     toast,
   } from '../lib/state.svelte';
   import { expiry, today, type Expiry } from '../lib/expiry';
-  import { fmtClock, fmtLastUsed, isQuickTarget } from '../lib/text';
+  import { fmtClock, fmtLastUsed, fmtSyncTime, isQuickTarget } from '../lib/text';
   import type { GroupView, HostView, HostCheckState } from '../lib/types';
 
   const HostForm = lazy(() => import('./HostForm.svelte'));
@@ -60,6 +60,11 @@
     app.group || panelOpen ? [] : app.wsl.filter((d) => !app.query.trim() || `wsl ${d.name}`.toLowerCase().includes(app.query.trim().toLowerCase())),
   );
   const ownGroups = $derived(app.groups.filter((g) => !g.readOnly));
+  // The chosen group is one the user shares, with hosts its recipients do not see yet.
+  const picked = $derived(app.groupById(app.group));
+  const unshared = $derived(
+    picked && !picked.readOnly && picked.shared && (picked.unshared ?? 0) > 0 && !(app.panel.kind === 'share' && app.panel.groupId === picked.id) ? picked : undefined,
+  );
 
   // Renewal: the local date, checked every few minutes so the counts move on at midnight.
   let day = $state(today());
@@ -104,7 +109,33 @@
     void openQuick(app.query.trim());
   }
 
+  /** A host of a group shared with this user: edit it, or remove it for everybody. */
+  function theirMenu(h: HostView): MenuItem[] {
+    const g = app.groupById(h.groupIds[0]);
+    const items: MenuItem[] = [];
+    if (h.canEdit) items.push({ label: t('Sửa'), run: () => openPanel({ kind: 'edit', id: h.id }) });
+    if (openIds.has(h.id)) items.push({ label: t('Mở thêm phiên'), run: () => openHost(h, true) });
+    if (h.canDelete)
+      items.push({
+        label: t('Xóa khỏi nhóm'),
+        danger: true,
+        run: () =>
+          (confirm = {
+            title: t('Xóa {0} khỏi nhóm {1}?', h.name, g?.name ?? ''),
+            text: t('Mọi người trong nhóm {0} sẽ mất host này, kể cả mật khẩu đã lưu. Không hoàn tác được.', g?.name ?? ''),
+            action: t('Xóa khỏi nhóm'),
+            run: async () => {
+              await api.DeleteHost(h.id);
+              if (editingId === h.id) closePanel();
+              await loadList();
+            },
+          }),
+      });
+    return items;
+  }
+
   function hostMenu(h: HostView): MenuItem[] {
+    if (h.readOnly) return theirMenu(h);
     const items: MenuItem[] = [{ label: t('Sửa'), run: () => openPanel({ kind: 'edit', id: h.id }) }];
     if (openIds.has(h.id)) items.push({ label: t('Mở thêm phiên'), run: () => openHost(h, true) });
     items.push({ label: t('Nhân bản'), run: () => duplicate(h) });
@@ -231,8 +262,17 @@
     };
   }
 
+  /** The card's tooltip: what a click does, and who changed it last. */
+  function cardTitle(h: HostView): string {
+    const go = t('Kết nối {0}', h.name);
+    return h.editedBy ? `${go}\n${t('{0} sửa lúc {1}', h.editedBy, fmtSyncTime(h.editedAt))}` : go;
+  }
+
   function shareText(g: GroupView): string {
-    if (g.readOnly) return g.sharedBy ? t('{0} chia sẻ cho bạn, chỉ xem và kết nối', g.sharedBy) : t('Một người chia sẻ cho bạn, chỉ xem và kết nối');
+    if (g.readOnly) {
+      if (g.canAdd) return g.sharedBy ? t('{0} chia sẻ cho bạn, quyền Sửa: thêm và sửa host được', g.sharedBy) : t('Được chia sẻ cho bạn, quyền Sửa: thêm và sửa host được');
+      return g.sharedBy ? t('{0} chia sẻ cho bạn, quyền Xem: kết nối được', g.sharedBy) : t('Được chia sẻ cho bạn, quyền Xem: kết nối được');
+    }
     if (g.shared && g.recipients.length) return t('Đang chia sẻ với {0}', g.recipients.join(', '));
     return '';
   }
@@ -353,13 +393,21 @@
         </div>
       {/if}
 
+      {#if unshared}
+        <p class="unshared">
+          <Icon name="people" size={15} stroke="#7CC4D8" />
+          <span>{t('{0} VPS trong nhóm này chưa chia sẻ.', unshared.unshared)}</span>
+          <button class="linkbtn" type="button" onclick={() => openShare(unshared)}>{t('Chọn VPS chia sẻ')}</button>
+        </p>
+      {/if}
+
       <div class="grid" class:compact={panelOpen}>
         {#each shown as h (h.id)}
           {@const open = openIds.has(h.id)}
           {@const tag = groupNames(h)}
           {@const check = app.checks[h.id]}
           <div class="cell">
-            <button class="card host" class:editing={editingId === h.id} type="button" onclick={() => openHost(h)} title={t('Kết nối {0}', h.name)}>
+            <button class="card host" class:editing={editingId === h.id} type="button" onclick={() => openHost(h)} title={cardTitle(h)}>
               {#if tag}<span class="gtag" title={tag}>{tag}</span>{/if}
               <span class="logo">
                 <DistroLogo os={h.os} />
@@ -379,6 +427,8 @@
             </button>
             {#if !panelOpen && !h.readOnly}
               <div class="more"><Menu label={t('Sửa, chọn nhóm hoặc xóa {0}', h.name)} items={hostMenu(h)} /></div>
+            {:else if !panelOpen && (h.canEdit || h.canDelete)}
+              <div class="more"><Menu label={h.canDelete ? t('Sửa hoặc xóa {0}', h.name) : t('Sửa {0}', h.name)} items={hostMenu(h)} /></div>
             {/if}
           </div>
         {/each}
@@ -413,7 +463,11 @@
             <span>{t('Thử tên khác, hoặc gõ user@ip để kết nối nhanh.')}</span>
           {:else}
             <strong>{t('Nhóm này chưa có host')}</strong>
-            <span>{t('Bấm ⋯ trên một host rồi chọn Nhóm, hoặc chọn nhóm khi thêm host.')}</span>
+            {#if picked?.readOnly}
+              {#if picked.canAdd}<span>{t('Bấm Thêm host để thêm VPS cho cả nhóm.')}</span>{/if}
+            {:else}
+              <span>{t('Bấm ⋯ trên một host rồi chọn Nhóm, hoặc chọn nhóm khi thêm host.')}</span>
+            {/if}
           {/if}
         </div>
       {/if}
@@ -529,6 +583,8 @@
   .exp { flex: none; }
   .exp.urgent { color: var(--danger); font-weight: 600; }
 
+  .unshared { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: -6px 0 -4px; font-size: 13px; color: var(--text-3); }
+  .unshared .linkbtn { font-size: 13px; }
   .due { align-items: center; padding: 8px 8px 8px 14px; }
   .due p { flex: 1; min-width: 0; }
   .due .nw { white-space: nowrap; }
