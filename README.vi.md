@@ -9,7 +9,8 @@ App quản lý SSH cho Windows, nhỏ và nhanh. Một file exe, danh sách máy
 ## Tính năng
 
 **Host**
-- Chia nhóm, đổi tên, chia sẻ, kéo để đổi thứ tự; host chưa có nhóm vẫn dễ tìm
+- Chia nhóm, đổi tên, chia sẻ, kéo để đổi thứ tự; một host thuộc nhiều nhóm được, tên nhóm hiện ngay trên thẻ
+- Một nút kiểm tra VPS nào còn vào được SSH: chấm xanh hoặc đỏ trên từng thẻ, không cần đăng nhập
 - Gõ để tìm, hoặc gõ `user@ip:port` để kết nối ngay mà không cần lưu trước
 - Logo đúng hệ điều hành của VPS, tự nhận diện mỗi lần kết nối (Ubuntu, Debian, AlmaLinux, Rocky, CentOS, Fedora, Alpine, Arch...)
 - Ngày hết hạn cho từng VPS: thẻ host và một dòng nhắc sẽ báo trước khi hết hạn thuê

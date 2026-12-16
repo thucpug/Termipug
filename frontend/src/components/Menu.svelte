@@ -6,6 +6,8 @@
     sub?: MenuItem[];
     danger?: boolean;
     current?: boolean;
+    /** Stays open after a click, for things to tick. */
+    keep?: boolean;
   }
 </script>
 
@@ -18,12 +20,12 @@
   let { label, items, size = 34 }: { label: string; items: MenuItem[]; size?: number } = $props();
 
   let open = $state(false);
-  let stack = $state<MenuItem[][]>([]);
+  let stack = $state<number[]>([]); // positions of the opened submenus
   let btn: HTMLButtonElement;
   let box = $state<HTMLDivElement>();
   let up = $state(false);
 
-  const list = $derived(stack.length ? stack[stack.length - 1] : items);
+  const list = $derived(stack.reduce<MenuItem[]>((l, i) => l[i]?.sub ?? [], items));
 
   async function show() {
     stack = [];
@@ -41,19 +43,19 @@
   }
 
   function focusItem(i: number) {
-    const els = box?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+    const els = box?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]');
     if (!els?.length) return;
     els[(i + els.length) % els.length].focus();
   }
 
   async function pick(it: MenuItem) {
     if (it.sub) {
-      stack = [...stack, it.sub];
+      stack = [...stack, list.indexOf(it)];
       await tick();
       focusItem(0);
       return;
     }
-    hide();
+    if (!it.keep) hide();
     it.run?.();
   }
 
@@ -64,7 +66,7 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    const els = [...(box?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+    const els = [...(box?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])];
     const i = els.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); focusItem(i + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); focusItem(i - 1); }
@@ -104,9 +106,9 @@
         <button role="menuitem" type="button" class="item back" onclick={back}><Icon name="back" size={14} />{t('Quay lại')}</button>
       {/if}
       {#each list as it (it.label)}
-        <button role="menuitem" type="button" class="item" class:danger={it.danger} aria-current={it.current || undefined} onclick={() => pick(it)}>
-          <span>{it.label}</span>
-          {#if it.current}<Icon name="check" size={14} />{/if}
+        <button role={it.keep ? 'menuitemcheckbox' : 'menuitem'} aria-checked={it.keep ? !!it.current : undefined} type="button" class="item" class:danger={it.danger} aria-current={(!it.keep && it.current) || undefined} onclick={() => pick(it)}>
+          {#if it.keep}<span class="box" class:on={it.current}>{#if it.current}<Icon name="check" size={12} width={3} />{/if}</span><span class="grow">{it.label}</span>
+          {:else}<span>{it.label}</span>{#if it.current}<Icon name="check" size={14} />{/if}{/if}
           {#if it.sub}<span class="chev" aria-hidden="true">›</span>{/if}
         </button>
       {/each}
@@ -132,5 +134,8 @@
   .item:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
   .item.danger { color: var(--danger); }
   .item.back { justify-content: flex-start; gap: 6px; color: var(--text-3); }
+  .box { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--line-on); border-radius: 4px; }
+  .box.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .chev { color: var(--text-4); }
 </style>

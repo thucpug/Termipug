@@ -216,8 +216,9 @@ CancelUpload(id string)
 Logs() []LogView
 ReadLog(id string) (string, error)
 ExportLog(id string) error
-Commands(hostID string) ([]CommandView, error)     // lệnh lưu sẵn dùng được cho host: {id, name, text, confirm, scope:"host"|"group"|"all", group, shared, readOnly}
-SaveCommand(in CommandInput) error                 // {id, name, text, confirm, scope, hostId}
+Commands(hostID string) ([]CommandView, error)     // lệnh lưu sẵn dùng được cho host: {id, name, text, confirm, scope:"host"|"group"|"all", groupId, group, shared, readOnly}
+CheckHosts(ids []string) error                     // gõ cổng SSH từng host, không đăng nhập; sự kiện host:check {id, ok, ms, message}
+SaveCommand(in CommandInput) error                 // {id, name, text, confirm, scope, groupId, hostId}
 DeleteCommand(id string) error
 WSLDistros() []WSLDistro                         // {id:"wsl:<tên>", name, os}; mở bằng OpenSession như host thường, không lưu vào vault
 CommandHistory() []HistoryEntry                  // {cmd, host}, cũ nhất trước; mã hóa, chỉ trên máy này
@@ -232,8 +233,8 @@ ExportBackup() error
 Kiểu trả về (JSON camelCase):
 
 ```ts
-type HostView = { id; name; addr; port; user; groupId; auth; keyId; os; osManual; note; legacyAlgos; expiresAt; lastUsed; hasPassword; readOnly; sharedBy }
-type HostInput = { id; name; addr; port; user; groupId; auth; keyId; password: string|null; os; osManual; note; legacyAlgos; expiresAt }
+type HostView = { id; name; addr; port; user; groupIds: string[]; auth; keyId; os; osManual; note; legacyAlgos; expiresAt; lastUsed; hasPassword; readOnly; sharedBy }
+type HostInput = { id; name; addr; port; user; groupIds: string[]; auth; keyId; password: string|null; os; osManual; note; legacyAlgos; expiresAt }
 type GroupView = { id; name; count; shared: boolean; recipients: string[]; readOnly; sharedBy }
 type MachineKey = { exists; path; type; comment; public; sha256; md5; encrypted; createdAt }
 type KeyView = { id; name; type; public; fingerprint; usedBy: number }

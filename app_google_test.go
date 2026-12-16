@@ -372,14 +372,14 @@ func (p *pc) hostNames() string {
 // add saves a host and returns it.
 func (p *pc) add(name, group string, auth model.AuthKind) HostView {
 	p.t.Helper()
-	h, err := p.SaveHost(HostInput{Name: name, Addr: "203.0.113.5", User: "root", GroupID: group, Auth: auth, Password: pw(testPass)})
+	h, err := p.SaveHost(HostInput{Name: name, Addr: "203.0.113.5", User: "root", GroupIDs: []string{group}, Auth: auth, Password: pw(testPass)})
 	p.must(err)
 	return h
 }
 
 func (p *pc) rename(h HostView, name string) {
 	p.t.Helper()
-	_, err := p.SaveHost(HostInput{ID: h.ID, Name: name, Addr: h.Addr, Port: h.Port, User: h.User, GroupID: h.GroupID, Auth: h.Auth})
+	_, err := p.SaveHost(HostInput{ID: h.ID, Name: name, Addr: h.Addr, Port: h.Port, User: h.User, GroupIDs: h.GroupIDs, Auth: h.Auth})
 	p.must(err)
 }
 
@@ -1159,7 +1159,7 @@ func TestLockUnlockStress(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, fn := range []func(i int){
 		func(i int) {
-			_, _ = o.SaveHost(HostInput{ID: h.ID, Name: fmt.Sprint("n", i), Addr: h.Addr, Port: 22, User: "root", GroupID: group, Auth: h.Auth})
+			_, _ = o.SaveHost(HostInput{ID: h.ID, Name: fmt.Sprint("n", i), Addr: h.Addr, Port: 22, User: "root", GroupIDs: []string{group}, Auth: h.Auth})
 		},
 		func(int) { _ = o.SyncNow() },
 		func(int) { _, _ = o.ShareGroup(group, minh); _, _ = o.Unshare(group, minh) },

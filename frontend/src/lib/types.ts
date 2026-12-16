@@ -28,7 +28,8 @@ export interface HostView {
   addr: string;
   port: number;
   user: string;
-  groupId: string;
+  /** Empty = in no group. */
+  groupIds: string[];
   auth: AuthKind;
   keyId: string;
   os: string;
@@ -43,6 +44,21 @@ export interface HostView {
   sharedBy: string;
 }
 
+export interface HostCheck {
+  id: string;
+  ok: boolean;
+  ms: number;
+  message: string;
+}
+
+/** The last check of a host, as shown on its card. */
+export interface HostCheckState {
+  state: 'wait' | 'up' | 'down';
+  ms: number;
+  message: string;
+  at: number;
+}
+
 export type CommandScope = 'host' | 'group' | 'all';
 
 export interface CommandView {
@@ -51,6 +67,7 @@ export interface CommandView {
   text: string;
   confirm: boolean;
   scope: CommandScope;
+  groupId: string;
   group: string;
   shared: boolean;
   readOnly: boolean;
@@ -62,6 +79,7 @@ export interface CommandInput {
   text: string;
   confirm: boolean;
   scope: CommandScope;
+  groupId: string;
   hostId: string;
 }
 
@@ -78,7 +96,8 @@ export interface HostInput {
   addr: string;
   port: number;
   user: string;
-  groupId: string;
+  /** Empty = in no group. */
+  groupIds: string[];
   auth: AuthKind;
   keyId: string;
   /** null keeps the saved password. */
@@ -294,6 +313,8 @@ export interface GoApp {
   OpenSession(hostID: string, cols: number, rows: number): Promise<string>;
   OpenQuick(target: string, cols: number, rows: number): Promise<string>;
   Reconnect(sid: string, cols: number, rows: number): Promise<void>;
+  /** Answers arrive as host:check events. */
+  CheckHosts(ids: string[]): Promise<void>;
   AutoReconnect(sid: string): Promise<void>;
   SessionInput(sid: string, b64: string): Promise<void>;
   SessionResize(sid: string, cols: number, rows: number): Promise<void>;
@@ -352,6 +373,7 @@ export interface EventMap {
   'session:data': SessionDataEvent;
   'session:state': SessionStateEvent;
   'session:latency': SessionLatencyEvent;
+  'host:check': HostCheck;
   'upload:state': UploadEvent;
   'hosts:changed': undefined;
   'sync:state': SyncState;

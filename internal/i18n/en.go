@@ -3,13 +3,17 @@ package i18n
 // en maps the Vietnamese texts in the code to English. Keep it sorted by the
 // file the text comes from.
 var en = map[string]string{
+	// app_check.go, internal/sshx/probe.go
+	"Đang kiểm tra rồi. Đợi xong rồi bấm lại.":                     "Already checking. Wait until it is done, then try again.",
+	"Cổng mở nhưng dịch vụ SSH không trả lời.":                     "The port is open but SSH does not answer.",
+	"Cổng mở nhưng không phải SSH, hoặc máy chủ đang chặn IP này.": "The port is open but it is not SSH, or the server is blocking this IP.",
+
 	// app_commands.go
 	"Lệnh này do người khác chia sẻ nên không sửa được.": "This command was shared by somebody else, so you cannot edit it.",
 	"Hãy nhập lệnh.": "Enter the command.",
 	"Lệnh quá dài. Hãy đưa nó vào một file script trên VPS.": "The command is too long. Put it in a script file on the VPS.",
 	"Lệnh này không còn nữa, có thể đã bị xóa ở máy khác.":   "This command no longer exists. It may have been deleted on another computer.",
 	"Hãy lưu host này trước, rồi lưu lệnh cho riêng nó.":     "Save this host first, then save a command just for it.",
-	"Host này không thuộc nhóm nào của bạn.":                 "This host is not in any of your groups.",
 
 	// app_wsl.go
 	"WSL không mở được bản Linux này. Hãy thử mở nó từ menu Start để xem lỗi.": "WSL could not open this Linux. Try opening it from the Start menu to see the error.",

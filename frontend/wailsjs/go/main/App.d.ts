@@ -16,6 +16,8 @@ export function CancelUpload(arg1:string):Promise<void>;
 
 export function ChangePassword(arg1:string,arg2:string):Promise<void>;
 
+export function CheckHosts(arg1:Array<string>):Promise<void>;
+
 export function ClearHistory():Promise<void>;
 
 export function CloseSession(arg1:string):Promise<void>;

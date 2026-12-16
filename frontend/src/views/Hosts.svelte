@@ -18,6 +18,7 @@
   import {
     app,
     attempt,
+    checkHosts,
     closePanel,
     filterHosts,
     go,
@@ -31,8 +32,8 @@
     toast,
   } from '../lib/state.svelte';
   import { expiry, today, type Expiry } from '../lib/expiry';
-  import { fmtLastUsed, isQuickTarget } from '../lib/text';
-  import type { GroupView, HostView } from '../lib/types';
+  import { fmtClock, fmtLastUsed, isQuickTarget } from '../lib/text';
+  import type { GroupView, HostView, HostCheckState } from '../lib/types';
 
   const HostForm = lazy(() => import('./HostForm.svelte'));
   const SharePanel = lazy(() => import('./SharePanel.svelte'));
@@ -53,7 +54,7 @@
   const openIds = $derived(new Set(app.tabs.map((x) => x.hostId)));
   const editingId = $derived(app.panel.kind === 'edit' ? app.panel.id : '');
   const blank = $derived(app.listLoaded && app.hosts.length === 0 && app.groups.length === 0);
-  const loose = $derived(app.hosts.filter((h) => !h.groupId).length);
+  const loose = $derived(app.hosts.filter((h) => !h.groupIds.length).length);
   // WSL has no group and no edit panel: only in the full list, after the hosts.
   const locals = $derived(
     app.group || panelOpen ? [] : app.wsl.filter((d) => !app.query.trim() || `wsl ${d.name}`.toLowerCase().includes(app.query.trim().toLowerCase())),
@@ -107,13 +108,8 @@
     const items: MenuItem[] = [{ label: t('Sửa'), run: () => openPanel({ kind: 'edit', id: h.id }) }];
     if (openIds.has(h.id)) items.push({ label: t('Mở thêm phiên'), run: () => openHost(h, true) });
     items.push({ label: t('Nhân bản'), run: () => duplicate(h) });
-    items.push({
-      label: t('Chuyển nhóm'),
-      sub: [
-        ...ownGroups.map((g) => ({ label: g.name, current: g.id === h.groupId, run: () => move(h, g.id) })),
-        { label: t('Chưa có nhóm'), current: !h.groupId, run: () => move(h, '') },
-      ],
-    });
+    if (ownGroups.length)
+      items.push({ label: t('Nhóm'), sub: ownGroups.map((g) => ({ label: g.name, keep: true, current: h.groupIds.includes(g.id), run: () => toggleGroup(h, g.id) })) });
     items.push({
       label: t('Xóa'),
       danger: true,
@@ -142,30 +138,42 @@
     }
   }
 
-  async function move(h: HostView, groupId: string) {
-    if (h.groupId === groupId) return;
-    const ok = await attempt(() => api.SaveHost(toInput(h, { groupId })));
-    if (ok) {
-      await loadList();
-      const g = groupId ? app.groupById(groupId)?.name : '';
-      toast(() => (g ? t('Đã chuyển {0} sang nhóm {1}.', h.name, g) : t('Đã đưa {0} ra khỏi nhóm.', h.name)));
-    }
+  let moving = false;
+
+  async function toggleGroup(h: HostView, g: string) {
+    if (moving) return;
+    moving = true;
+    const groupIds = h.groupIds.includes(g) ? h.groupIds.filter((x) => x !== g) : [...h.groupIds, g];
+    if (await attempt(() => api.SaveHost(toInput(h, { groupIds })))) await loadList();
+    moving = false;
+  }
+
+  function checkText(c: HostCheckState): string {
+    if (c.state === 'wait') return t('Đang kiểm tra…');
+    if (c.state === 'up') return t('SSH hoạt động, {0} ms (kiểm tra lúc {1})', c.ms, fmtClock(c.at));
+    return t('Không vào được SSH: {0} (kiểm tra lúc {1})', c.message, fmtClock(c.at));
+  }
+
+  /** What the corner of a card says. */
+  function groupNames(h: HostView): string {
+    return h.groupIds.map((id) => app.groupById(id)?.name).filter(Boolean).join(' · ');
   }
 
   function removeGroup(g: GroupView) {
     const n = g.count;
+    const alone = app.hosts.filter((h) => h.groupIds.length === 1 && h.groupIds[0] === g.id).length;
     confirm = {
       title: t('Xóa nhóm {0}?', g.name),
       text:
-        (n ? t('{0} VPS trong nhóm không bị xóa, chỉ chuyển về mục Chưa có nhóm.', n) : t('Nhóm này đang trống.')) +
+        (n ? t('{0} VPS trong nhóm không bị xóa. VPS không còn nhóm nào khác sẽ về mục Chưa có nhóm.', n) : t('Nhóm này đang trống.')) +
         (g.shared ? ' ' + t('Việc chia sẻ với {0} cũng dừng lại.', g.recipients.join(', ')) : ''),
       action: t('Xóa nhóm'),
       run: async () => {
         if (g.shared) await api.Unshare(g.id, '');
         await api.DeleteGroup(g.id);
         await loadList();
-        app.group = n ? NO_GROUP : '';
-        toast(() => (n ? t('Đã xóa nhóm {0}. {1} VPS chuyển về Chưa có nhóm.', g.name, n) : t('Đã xóa nhóm {0}.', g.name)));
+        app.group = alone ? NO_GROUP : '';
+        toast(() => (alone ? t('Đã xóa nhóm {0}. {1} VPS chuyển về Chưa có nhóm.', g.name, alone) : t('Đã xóa nhóm {0}.', g.name)));
       },
     };
   }
@@ -327,6 +335,11 @@
           {/if}
           <button class="ghost gh" type="button" onclick={() => openPanel({ kind: 'join' })}><Icon name="people" size={15} />{t('Nhập mã chia sẻ')}</button>
         {/if}
+        {#if shown.length}
+          <button class="chip checkbtn" type="button" onclick={() => checkHosts(shown.map((h) => h.id))} disabled={app.checking} title={t('Thử cổng SSH của từng VPS đang hiện, không đăng nhập')}>
+            {#if app.checking}<span class="spin"></span>{t('Đang kiểm tra…')}{:else}<Icon name="refresh" size={15} />{t('Kiểm tra')}{/if}
+          </button>
+        {/if}
       </div>
       {#if adding && groupErr}<p class="err" id="group-err" role="alert">{groupErr}</p>{/if}
 
@@ -343,9 +356,15 @@
       <div class="grid" class:compact={panelOpen}>
         {#each shown as h (h.id)}
           {@const open = openIds.has(h.id)}
+          {@const tag = groupNames(h)}
+          {@const check = app.checks[h.id]}
           <div class="cell">
             <button class="card host" class:editing={editingId === h.id} type="button" onclick={() => openHost(h)} title={t('Kết nối {0}', h.name)}>
-              <DistroLogo os={h.os} />
+              {#if tag}<span class="gtag" title={tag}>{tag}</span>{/if}
+              <span class="logo">
+                <DistroLogo os={h.os} />
+                {#if check}<span class="alive" class:bad={check.state === 'down'} class:wait={check.state === 'wait'} title={checkText(check)}><span class="sr-only">{checkText(check)}</span></span>{/if}
+              </span>
               <span class="txt">
                 <span class="name">{h.name}</span>
                 <span class="addr mono">{h.user}@{h.addr}{h.port !== 22 ? `:${h.port}` : ''}</span>
@@ -359,7 +378,7 @@
               </span>
             </button>
             {#if !panelOpen && !h.readOnly}
-              <div class="more"><Menu label={t('Sửa, chuyển nhóm hoặc xóa {0}', h.name)} items={hostMenu(h)} /></div>
+              <div class="more"><Menu label={t('Sửa, chọn nhóm hoặc xóa {0}', h.name)} items={hostMenu(h)} /></div>
             {/if}
           </div>
         {/each}
@@ -394,7 +413,7 @@
             <span>{t('Thử tên khác, hoặc gõ user@ip để kết nối nhanh.')}</span>
           {:else}
             <strong>{t('Nhóm này chưa có host')}</strong>
-            <span>{t('Bấm ⋯ trên một host rồi chọn Chuyển nhóm, hoặc chọn nhóm khi thêm host.')}</span>
+            <span>{t('Bấm ⋯ trên một host rồi chọn Nhóm, hoặc chọn nhóm khi thêm host.')}</span>
           {/if}
         </div>
       {/if}
@@ -471,6 +490,22 @@
   .gmore:hover { background: var(--bg-ghost-hover); color: var(--text); }
   .gchip:global(.dragging) { position: relative; z-index: 2; background: var(--bg-chip-on); box-shadow: 0 4px 14px rgb(0 0 0 / 45%); cursor: grabbing; }
 
+  /* Room for the group names on the top edge of the cards. */
+  .grid { row-gap: 20px !important; }
+  .local .grid { row-gap: 12px !important; }
+  .logo { position: relative; flex: none; display: flex; }
+  .alive { position: absolute; right: -4px; bottom: -4px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--bg-card); background: #4cc38a; }
+  .host:hover .alive { border-color: var(--bg-card-hover); }
+  .alive.bad { background: #f0524f; }
+  .alive.wait { background: var(--text-4); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .alive.wait { animation: none; } }
+  .checkbtn { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .gtag {
+    position: absolute; top: -9px; left: 13px; max-width: calc(100% - 64px); height: 18px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    border: 1px solid var(--line-mid); border-radius: 6px; background: var(--bg); color: var(--text-2); font-size: 11.5px; line-height: 16px; font-weight: 600;
+  }
+  .host:hover .gtag { border-color: var(--line-on); color: var(--text); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
   .grid.compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
   .cell { position: relative; min-width: 0; }
@@ -478,7 +513,7 @@
   .local h2 { font-size: 13px; font-weight: 600; color: var(--text-3); }
   .host.wsl { padding: 11px 14px; }
   .host {
-    width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 48px 14px 14px; border-radius: var(--r-card);
+    width: 100%; height: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 48px 14px 14px; border-radius: var(--r-card);
     color: var(--text); text-align: left;
   }
   .compact .host { padding: 14px; }

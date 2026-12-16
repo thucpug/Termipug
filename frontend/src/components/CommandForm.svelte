@@ -21,18 +21,19 @@
   // svelte-ignore state_referenced_locally
   let ask = $state(command?.confirm ?? false);
   // svelte-ignore state_referenced_locally
-  let scope = $state<CommandScope>(command?.scope ?? 'all');
+  let scope = $state<string>(command?.scope === 'group' ? `group:${command.groupId}` : (command?.scope ?? 'all'));
   let busy = $state(false);
   let error = $state('');
 
   // svelte-ignore state_referenced_locally
   const prefilled = !command && !!initial;
   const host = $derived(app.hostById(hostId));
-  const group = $derived(host && !host.readOnly && host.groupId ? app.groupById(host.groupId) : undefined);
-  const scopes = $derived<{ id: CommandScope; text: string }[]>([
+  const groups = $derived(host && !host.readOnly ? app.groups.filter((g) => host.groupIds.includes(g.id)) : []);
+  const group = $derived(groups.find((g) => scope === `group:${g.id}`));
+  const scopes = $derived<{ id: string; text: string }[]>([
     { id: 'all', text: t('Mọi VPS') },
-    ...(group ? [{ id: 'group' as const, text: t('Nhóm {0}', group.name) }] : []),
-    ...(hostId ? [{ id: 'host' as const, text: t('Chỉ VPS này') }] : []),
+    ...groups.map((g) => ({ id: `group:${g.id}`, text: t('Nhóm {0}', g.name) })),
+    ...(hostId ? [{ id: 'host', text: t('Chỉ VPS này') }] : []),
   ]);
 
   async function save(e: SubmitEvent) {
@@ -44,7 +45,7 @@
     busy = true;
     error = '';
     try {
-      await api.SaveCommand({ id: command?.id ?? '', name, text, confirm: ask, scope, hostId });
+      await api.SaveCommand({ id: command?.id ?? '', name, text, confirm: ask, scope: scope.split(':')[0] as CommandScope, groupId: scope.startsWith('group:') ? scope.slice(6) : '', hostId });
       onsaved();
     } catch (err) {
       error = errText(err);
@@ -69,12 +70,16 @@
     {#if scopes.length > 1}
       <div class="f">
         <span class="lab">{t('Dùng cho')}</span>
+        {#if scopes.length > 3}
+          <select class="input" aria-label={t('Dùng cho')} bind:value={scope}>{#each scopes as s (s.id)}<option value={s.id}>{s.text}</option>{/each}</select>
+        {:else}
         <div class="seg" role="group" aria-label={t('Dùng cho')}>
           {#each scopes as s (s.id)}
             <button type="button" aria-pressed={scope === s.id} onclick={() => (scope = s.id)}>{s.text}</button>
           {/each}
         </div>
-        {#if scope === 'group' && group?.shared}<span class="hint">{t('Nhóm này đang chia sẻ nên người nhận cũng dùng được lệnh.')}</span>{/if}
+        {/if}
+        {#if group?.shared}<span class="hint">{t('Nhóm này đang chia sẻ nên người nhận cũng dùng được lệnh.')}</span>{/if}
       </div>
     {/if}
     <label class="check" for="cf-ask">

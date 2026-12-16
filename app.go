@@ -65,6 +65,8 @@ type App struct {
 
 	lang string // see app_lang.go
 
+	checking sync.Mutex // one round of CheckHosts at a time
+
 	history      []HistoryEntry // commands for suggestions, oldest first
 	historyKey   []byte
 	historyTimer *time.Timer // set while something waits to be saved

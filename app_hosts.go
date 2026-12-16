@@ -22,7 +22,7 @@ type HostView struct {
 	Addr        string         `json:"addr"`
 	Port        int            `json:"port"`
 	User        string         `json:"user"`
-	GroupID     string         `json:"groupId"`
+	GroupIDs    []string       `json:"groupIds"`
 	Auth        model.AuthKind `json:"auth"`
 	KeyID       string         `json:"keyId"`
 	OS          string         `json:"os"`
@@ -42,7 +42,7 @@ type HostInput struct {
 	Addr        string         `json:"addr"`
 	Port        int            `json:"port"`
 	User        string         `json:"user"`
-	GroupID     string         `json:"groupId"`
+	GroupIDs    []string       `json:"groupIds"`
 	Auth        model.AuthKind `json:"auth"`
 	KeyID       string         `json:"keyId"`
 	Password    *string        `json:"password"` // nil keeps the saved one
@@ -74,7 +74,9 @@ func (a *App) List() (HostList, error) {
 		count := map[string]int{}
 		for _, h := range d.Hosts {
 			if !h.Deleted {
-				count[h.GroupID]++
+				for _, id := range h.Groups() {
+					count[id]++
+				}
 				out.Hosts = append(out.Hosts, a.hostView(h))
 			}
 		}
@@ -99,7 +101,8 @@ func (a *App) List() (HostList, error) {
 			out.Groups = append(out.Groups, GroupView{ID: gid, Name: in.Payload.GroupName, Count: len(in.Payload.Hosts),
 				Recipients: []string{}, ReadOnly: true, SharedBy: in.Payload.Owner})
 			for _, h := range in.Payload.Hosts {
-				h.ID, h.GroupID = gid+":"+h.ID, gid
+				h.ID = gid + ":" + h.ID
+				h.SetGroups([]string{gid})
 				v := a.hostView(h)
 				v.ReadOnly, v.SharedBy = true, in.Payload.Owner
 				out.Hosts = append(out.Hosts, v)
@@ -132,7 +135,7 @@ func (a *App) hostView(h model.Host) HostView {
 	a.mu.Lock()
 	used := a.lastUsed[h.ID]
 	a.mu.Unlock()
-	return HostView{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, GroupID: h.GroupID, Auth: h.Auth,
+	return HostView{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, GroupIDs: append([]string{}, h.Groups()...), Auth: h.Auth,
 		KeyID: h.KeyID, OS: h.OS, OSManual: h.OSManual, Note: h.Note, LegacyAlgos: h.LegacyAlgos, LastUsed: used,
 		ExpiresAt: h.ExpiresAt, HasPassword: h.Password != ""}
 }
@@ -179,8 +182,10 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 	}
 	var saved model.Host
 	err := a.store.Update(func(d *model.Data) error {
-		if in.GroupID != "" && find(d.Groups, in.GroupID) == nil {
-			return errors.New(i18n.T("Nhóm này không còn nữa. Hãy chọn nhóm khác."))
+		for _, id := range in.GroupIDs {
+			if id != "" && find(d.Groups, id) == nil {
+				return errors.New(i18n.T("Nhóm này không còn nữa. Hãy chọn nhóm khác."))
+			}
 		}
 		switch in.Auth {
 		case model.AuthPassword, model.AuthMachine:
@@ -212,7 +217,8 @@ func (a *App) SaveHost(in HostInput) (HostView, error) {
 		if in.Auth != model.AuthPassword {
 			h.Password = ""
 		}
-		h.Name, h.Addr, h.Port, h.User, h.GroupID = in.Name, in.Addr, in.Port, in.User, in.GroupID
+		h.Name, h.Addr, h.Port, h.User = in.Name, in.Addr, in.Port, in.User
+		h.SetGroups(in.GroupIDs)
 		h.Auth, h.KeyID, h.OS, h.OSManual = in.Auth, in.KeyID, in.OS, in.OSManual
 		h.Note, h.LegacyAlgos, h.ExpiresAt = in.Note, in.LegacyAlgos, in.ExpiresAt
 		h.Touch()
@@ -256,7 +262,8 @@ func (a *App) DuplicateHost(id string) (HostView, error) {
 		}
 		c = *h
 		c.ID, c.Name = model.NewID(), i18n.T("%s (bản sao)", h.Name)
-		c.ExpiresAt = "" // another VPS, another rental
+		c.ExpiresAt = ""        // another VPS, another rental
+		c.SetGroups(h.Groups()) // a list of its own
 		c.Touch()
 		d.Hosts = append(d.Hosts, c)
 		return nil
@@ -299,7 +306,7 @@ func (a *App) SaveGroup(id, name string) (GroupView, error) {
 		g.Touch()
 		v.ID = g.ID
 		for _, h := range d.Hosts {
-			if !h.Deleted && h.GroupID == g.ID {
+			if !h.Deleted && h.InGroup(g.ID) {
 				v.Count++
 			}
 		}
@@ -338,8 +345,8 @@ func (a *App) DeleteGroup(id string) error {
 			g.Touch()
 		}
 		for i := range d.Hosts {
-			if h := &d.Hosts[i]; !h.Deleted && h.GroupID == id {
-				h.GroupID = ""
+			if h := &d.Hosts[i]; !h.Deleted && h.InGroup(id) {
+				h.SetGroups(slices.DeleteFunc(h.Groups(), func(g string) bool { return g == id }))
 				h.Touch()
 			}
 		}

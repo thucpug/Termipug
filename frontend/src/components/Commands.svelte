@@ -31,9 +31,16 @@
     const words = fold(query.trim()).split(/\s+/).filter(Boolean);
     return (list ?? []).filter((c) => words.every((w) => fold(`${c.name} ${c.text}`).includes(w)));
   });
-  const sections = $derived(
-    (['host', 'group', 'all'] as const).map((s) => ({ scope: s, items: shown.filter((c) => c.scope === s) })).filter((s) => s.items.length),
-  );
+  // The list comes in order: this host, its groups one after the other, all hosts.
+  const sections = $derived.by(() => {
+    const out: { key: string; scope: string; items: CommandView[] }[] = [];
+    for (const c of shown) {
+      const key = c.scope + c.groupId;
+      if (out.at(-1)?.key !== key) out.push({ key, scope: c.scope, items: [] });
+      out.at(-1)!.items.push(c);
+    }
+    return out;
+  });
 
   onMount(() => {
     void load();
@@ -80,7 +87,7 @@
     <button class="btn save" type="button" onclick={() => (form = {})}><Icon name="plus" size={14} width={2.4} />{t('Lưu lệnh')}</button>
   </div>
   <div class="scroll">
-    {#each sections as s (s.scope)}
+    {#each sections as s (s.key)}
       {@const h = heading(s)}
       <h2>{h.name}{#if h.note}<span> · {h.note}</span>{/if}</h2>
       <ul>

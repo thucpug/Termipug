@@ -5,6 +5,7 @@ package model
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
 	"time"
 )
 
@@ -37,7 +38,8 @@ type Host struct {
 	Addr        string   `json:"addr"` // IP or domain, no port
 	Port        int      `json:"port"`
 	User        string   `json:"user"`
-	GroupID     string   `json:"groupId,omitempty"`
+	GroupID     string   `json:"groupId,omitempty"` // the first group; use Groups and SetGroups
+	MoreGroups  []string `json:"moreGroups,omitempty"`
 	Auth        AuthKind `json:"auth"`
 	Password    string   `json:"password,omitempty"`
 	KeyID       string   `json:"keyId,omitempty"`
@@ -46,6 +48,33 @@ type Host struct {
 	Note        string   `json:"note,omitempty"`
 	LegacyAlgos bool     `json:"legacyAlgos,omitempty"`
 	ExpiresAt   string   `json:"expiresAt,omitempty"` // rental end as a calendar date "2006-01-02"; empty = unknown
+}
+
+// Groups returns the ids of all groups the host is in.
+func (h Host) Groups() []string {
+	if h.GroupID == "" {
+		return nil
+	}
+	return append([]string{h.GroupID}, h.MoreGroups...)
+}
+
+// InGroup tells whether the host is in the group.
+func (h Host) InGroup(id string) bool {
+	return id != "" && (h.GroupID == id || slices.Contains(h.MoreGroups, id))
+}
+
+// SetGroups replaces the groups of the host. Empty and repeated ids are dropped.
+func (h *Host) SetGroups(ids []string) {
+	h.GroupID, h.MoreGroups = "", nil
+	for _, id := range ids {
+		switch {
+		case id == "" || h.InGroup(id):
+		case h.GroupID == "":
+			h.GroupID = id
+		default:
+			h.MoreGroups = append(h.MoreGroups, id)
+		}
+	}
 }
 
 type Group struct {

@@ -21,6 +21,7 @@ type CommandView struct {
 	Text     string `json:"text"`
 	Confirm  bool   `json:"confirm"`
 	Scope    string `json:"scope"` // host, group, all
+	GroupID  string `json:"groupId"`
 	Group    string `json:"group"` // name of the group, for scope group
 	Shared   bool   `json:"shared"`
 	ReadOnly bool   `json:"readOnly"` // somebody else's
@@ -32,7 +33,8 @@ type CommandInput struct {
 	Text    string `json:"text"`
 	Confirm bool   `json:"confirm"`
 	Scope   string `json:"scope"`
-	HostID  string `json:"hostId"` // the host it is saved from
+	GroupID string `json:"groupId"` // for scope group
+	HostID  string `json:"hostId"`  // the host it is saved from
 }
 
 // Commands returns what applies to a host: its own, its group's, then the
@@ -40,12 +42,10 @@ type CommandInput struct {
 func (a *App) Commands(hostID string) ([]CommandView, error) {
 	out := []CommandView{}
 	err := a.store.View(func(d *model.Data) error {
-		groupID, group, shared := "", "", false
-		if h := find(d.Hosts, hostID); h != nil && h.GroupID != "" {
-			if g := find(d.Groups, h.GroupID); g != nil {
-				groupID, group = g.ID, g.Name
-				s := find(d.Shares, g.ID)
-				shared = s != nil && len(s.Recipients) > 0
+		in := map[string]*model.Group{}
+		if h := find(d.Hosts, hostID); h != nil {
+			for _, id := range h.Groups() {
+				in[id] = find(d.Groups, id)
 			}
 		}
 		for _, c := range d.Commands {
@@ -59,10 +59,12 @@ func (a *App) Commands(hostID string) ([]CommandView, error) {
 				}
 				v.Scope = "host"
 			case c.GroupID != "":
-				if c.GroupID != groupID {
+				g := in[c.GroupID]
+				if g == nil {
 					continue
 				}
-				v.Scope, v.Group, v.Shared = "group", group, shared
+				s := find(d.Shares, g.ID)
+				v.Scope, v.GroupID, v.Group, v.Shared = "group", g.ID, g.Name, s != nil && len(s.Recipients) > 0
 			default:
 				v.Scope = "all"
 			}
@@ -73,7 +75,7 @@ func (a *App) Commands(hostID string) ([]CommandView, error) {
 			if in := find(d.Inboxes, inID); in != nil {
 				for _, c := range in.Payload.Commands {
 					out = append(out, CommandView{ID: inboxPrefix + inID + ":" + c.ID, Name: c.Name, Text: cleanCommand(c.Text), Confirm: c.Confirm,
-						Scope: "group", Group: in.Payload.GroupName, Shared: true, ReadOnly: true})
+						Scope: "group", GroupID: inboxPrefix + inID, Group: in.Payload.GroupName, Shared: true, ReadOnly: true})
 				}
 			}
 		}
@@ -82,6 +84,9 @@ func (a *App) Commands(hostID string) ([]CommandView, error) {
 	rank := map[string]int{"host": 0, "group": 1, "all": 2}
 	slices.SortStableFunc(out, func(x, y CommandView) int {
 		if d := rank[x.Scope] - rank[y.Scope]; d != 0 {
+			return d
+		}
+		if d := strings.Compare(strings.ToLower(x.Group)+x.GroupID, strings.ToLower(y.Group)+y.GroupID); d != 0 {
 			return d
 		}
 		return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
@@ -136,11 +141,10 @@ func (a *App) SaveCommand(in CommandInput) error {
 			}
 			c.HostID = in.HostID
 		case "group":
-			h := find(d.Hosts, in.HostID)
-			if h == nil || h.GroupID == "" {
-				return errors.New(i18n.T("Host này không thuộc nhóm nào của bạn."))
+			if find(d.Groups, in.GroupID) == nil {
+				return errors.New(i18n.T("Nhóm này không còn nữa. Hãy chọn nhóm khác."))
 			}
-			c.GroupID = h.GroupID
+			c.GroupID = in.GroupID
 		default:
 			return errors.New("unknown scope")
 		}

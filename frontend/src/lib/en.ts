@@ -141,7 +141,6 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Tự nhận diện': 'Auto-detect',
   'IP hoặc tên miền': 'IP address or domain',
   'Nhóm': 'Group',
-  'Không có nhóm': 'No group',
   'Đăng nhập bằng': 'Log in with',
   'Đã lưu. Bấm con mắt để xem': 'Saved. Click the eye to show it',
   'Để trống thì hỏi khi kết nối': 'Leave empty to be asked when connecting',
@@ -174,13 +173,8 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Sửa': 'Edit',
   'Mở thêm phiên': 'Open another session',
   'Nhân bản': 'Duplicate',
-  'Chuyển nhóm': 'Move to group',
   'Chưa có nhóm': 'No group',
-  'Đã chuyển {0} sang nhóm {1}.': 'Moved {0} to {1}.',
-  'Đã đưa {0} ra khỏi nhóm.': 'Removed {0} from its group.',
   'Xóa nhóm {0}?': 'Delete group {0}?',
-  '{0} VPS trong nhóm không bị xóa, chỉ chuyển về mục Chưa có nhóm.': (n) =>
-    plural(n, "The VPS in it isn't deleted. It moves to No group.", `The ${n} VPS in it aren't deleted. They move to No group.`),
   'Nhóm này đang trống.': 'The group is empty.',
   'Việc chia sẻ với {0} cũng dừng lại.': 'Sharing with {0} stops too.',
   'Đã xóa nhóm {0}. {1} VPS chuyển về Chưa có nhóm.': 'Deleted group {0}. {1} VPS moved to No group.',
@@ -213,14 +207,11 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Ẩn đến lần mở app sau': 'Hide until the app restarts',
   'Kết nối {0}': 'Connect to {0}',
   'Đang mở': 'Open now',
-  'Sửa, chuyển nhóm hoặc xóa {0}': 'Edit, move or delete {0}',
   'Kết nối nhanh tới {0}': 'Quick connect to {0}',
   'Bấm Kết nối. Bạn có thể lưu host này sau khi vào được.': "Click Connect. You can save this host once you're in.",
   'Không có host nào khớp': 'No matching hosts',
   'Thử tên khác, hoặc gõ user@ip để kết nối nhanh.': 'Try another name, or type user@ip to quick connect.',
   'Nhóm này chưa có host': 'This group has no hosts yet',
-  'Bấm ⋯ trên một host rồi chọn Chuyển nhóm, hoặc chọn nhóm khi thêm host.':
-    'Click ⋯ on a host and choose Move to group, or pick a group when you add a host.',
 
   // JoinPanel.svelte
   'Trình duyệt sẽ mở. Chọn file {0} mà người kia chia sẻ rồi quay lại đây.':
@@ -515,6 +506,21 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Cỡ chữ {0}': 'Font size {0}',
   'Tăng cỡ chữ': 'Larger text',
   'Ngắt kết nối': 'Disconnect',
+
+  // Groups with checkboxes, checking hosts
+  'Đang chia sẻ': 'Shared',
+  'Chọn một hoặc nhiều nhóm': 'Choose one or more groups',
+  'Chưa có nhóm nào. Tạo nhóm ở màn hình Hosts.': 'No groups yet. Create one on the Hosts screen.',
+  'Sửa, chọn nhóm hoặc xóa {0}': 'Edit, choose groups for or delete {0}',
+  'Bấm ⋯ trên một host rồi chọn Nhóm, hoặc chọn nhóm khi thêm host.': 'Choose ⋯ on a host, then Groups, or pick groups when adding a host.',
+  '{0} VPS trong nhóm không bị xóa. VPS không còn nhóm nào khác sẽ về mục Chưa có nhóm.': (n) =>
+    n === 1 ? 'Its VPS is not deleted. If it is in no other group, it goes to No group.' : `The ${n} VPS in it are not deleted. Those in no other group go to No group.`,
+  'Kiểm tra': 'Check',
+  'Đang kiểm tra…': 'Checking…',
+  'Thử cổng SSH của từng VPS đang hiện, không đăng nhập': 'Tries the SSH port of each VPS shown, without logging in',
+  'SSH hoạt động, {0} ms (kiểm tra lúc {1})': 'SSH works, {0} ms (checked at {1})',
+  'Không vào được SSH: {0} (kiểm tra lúc {1})': 'SSH does not answer: {0} (checked at {1})',
+  'Máy này đang không có mạng nên chưa kiểm tra được.': 'This computer is offline, so nothing was checked.',
 
   // Saved commands
   'Lệnh': 'Commands',

@@ -225,7 +225,7 @@ func sharePayload(d *model.Data, groupID, owner string) (model.SharePayload, []B
 	}
 	addrs, keys := map[string]bool{}, map[string]bool{}
 	for _, h := range d.Hosts {
-		if h.Deleted || h.GroupID != groupID {
+		if h.Deleted || !h.InGroup(groupID) {
 			continue
 		}
 		k := find(d.Keys, h.KeyID)
@@ -233,7 +233,8 @@ func sharePayload(d *model.Data, groupID, owner string) (model.SharePayload, []B
 			blocked = append(blocked, BlockedHost{h.ID, h.Name})
 			continue
 		}
-		h.GroupID, h.Note, h.ExpiresAt = "", "", "" // notes and renewal dates are the owner's business
+		h.SetGroups(nil)
+		h.Note, h.ExpiresAt = "", "" // notes and renewal dates are the owner's business
 		p.Hosts = append(p.Hosts, h)
 		addrs[hostPort(h)] = true
 		if h.Auth == model.AuthVault {

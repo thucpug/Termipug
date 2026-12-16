@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GroupPicker from '../components/GroupPicker.svelte';
   import Confirm from '../components/Confirm.svelte';
   import Icon from '../components/Icon.svelte';
   import ImportKey from '../components/ImportKey.svelte';
@@ -22,7 +23,7 @@
   let addr = $state(orig?.addr ?? '');
   let port = $state(String(orig?.port ?? 22));
   let user = $state(orig?.user ?? 'root');
-  let groupId = $state(orig?.groupId ?? (app.groupById(app.group)?.readOnly === false ? app.group : ''));
+  let groupIds = $state<string[]>(orig?.groupIds ?? (app.groupById(app.group)?.readOnly === false ? [app.group] : []));
   let auth = $state<AuthKind>(orig?.auth ?? 'password');
   let keyId = $state(orig?.keyId ?? '');
   let password = $state('');
@@ -87,7 +88,7 @@
       addr: addr.trim(),
       port: Number(port),
       user: user.trim(),
-      groupId,
+      groupIds,
       auth,
       keyId: auth === 'vault' ? keyId : '',
       // untouched = keep the saved one
@@ -190,10 +191,7 @@
       </div>
       <div class="field">
         <label for="hg">{t('Nhóm')}</label>
-        <select id="hg" class="input" bind:value={groupId}>
-          {#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
-          <option value="">{t('Không có nhóm')}</option>
-        </select>
+        <GroupPicker id="hg" {groups} bind:value={groupIds} />
       </div>
     </div>
 

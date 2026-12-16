@@ -1,6 +1,6 @@
 // App state with runes. Views read from `app`; actions live here so the views stay small.
 
-import { setLang, type Lang } from './i18n.svelte';
+import { setLang, t, type Lang } from './i18n.svelte';
 import type { HistoryEntry } from './suggest';
 import { api, b64ToBytes, errText, on } from './api';
 import type {
@@ -14,6 +14,7 @@ import type {
   Settings,
   SyncState,
   WSLDistro,
+  HostCheckState,
 } from './types';
 import { fold } from './text';
 
@@ -89,6 +90,9 @@ class AppState {
 
   view = $state<View>('hosts');
   /** Suggestions as a list (F2) instead of grey text. */
+  /** Results of checkHosts by host id, until the next check. */
+  checks = $state<Record<string, HostCheckState>>({});
+  checking = $state(false);
   /** Linux systems on this computer. */
   wsl = $state.raw<WSLDistro[]>([]);
   suggestList = $state(localStorage.getItem('suggestList') === '1');
@@ -175,6 +179,7 @@ function bindEvents() {
   eventsBound = true;
   on('hosts:changed', () => void loadList());
   on('sync:state', (s) => (app.sync = s));
+  on('host:check', (c) => (app.checks[c.id] = { state: c.ok ? 'up' : 'down', ms: c.ms, message: c.message.replace(/\.$/, ''), at: Date.now() }));
   on('session:state', (e) => route(e.sid, { k: 'state', e }));
   on('session:data', (e) => route(e.sid, { k: 'data', b64: e.b64 }));
   on('session:latency', (e) => route(e.sid, { k: 'lat', ms: e.ms }));
@@ -435,6 +440,22 @@ export async function openHost(h: HostView, fresh = false) {
   await dial(tab);
 }
 
+/** Knocks on the SSH port of each host; the dots on the cards follow. */
+export async function checkHosts(ids: string[]) {
+  if (app.checking) return;
+  if (!navigator.onLine) return toast(() => t('Máy này đang không có mạng nên chưa kiểm tra được.'));
+  app.checking = true;
+  for (const id of ids) app.checks[id] = { state: 'wait', ms: 0, message: '', at: 0 };
+  try {
+    await api.CheckHosts(ids);
+  } catch (e) {
+    toast(errText(e));
+  } finally {
+    for (const id of ids) if (app.checks[id]?.state === 'wait') delete app.checks[id];
+    app.checking = false;
+  }
+}
+
 /** Opens a Linux of this computer, or its open tab unless fresh is set. */
 export async function openWsl(d: WSLDistro, fresh = false) {
   const open = fresh ? undefined : app.tabs.find((x) => x.hostId === d.id);
@@ -549,7 +570,7 @@ export function toInput(h: HostView, patch: Partial<HostInput> = {}): HostInput 
     addr: h.addr,
     port: h.port,
     user: h.user,
-    groupId: h.groupId,
+    groupIds: h.groupIds,
     auth: h.auth,
     keyId: h.keyId,
     password: null,
@@ -569,7 +590,7 @@ export const NO_GROUP = '-';
 export function filterHosts(hosts: HostView[], group: string, query: string): HostView[] {
   const words = fold(query.trim()).split(/\s+/).filter(Boolean);
   return hosts.filter((h) => {
-    if (group && h.groupId !== (group === NO_GROUP ? '' : group)) return false;
+    if (group === NO_GROUP ? h.groupIds.length : group && !h.groupIds.includes(group)) return false;
     if (!words.length) return true;
     const hay = fold(`${h.name} ${h.user}@${h.addr}:${h.port} ${h.note}`);
     return words.every((w) => hay.includes(w));

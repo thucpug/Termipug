@@ -183,7 +183,7 @@ func finishRecords[T any](k kind[T], old, list []T, now int64) bool {
 // cloneData makes a deep copy. TestCloneIsDeep fails if a field is forgotten.
 func cloneData(d *model.Data) *model.Data {
 	c := *d
-	c.Hosts = slices.Clone(d.Hosts)
+	c.Hosts = cloneHosts(d.Hosts)
 	c.Groups = slices.Clone(d.Groups)
 	c.Keys = slices.Clone(d.Keys)
 	c.KnownHosts = slices.Clone(d.KnownHosts)
@@ -197,11 +197,19 @@ func cloneData(d *model.Data) *model.Data {
 		in := &c.Inboxes[i]
 		in.Key = bytes.Clone(in.Key)
 		p := &in.Payload
-		p.Hosts, p.Keys, p.KnownHosts = slices.Clone(p.Hosts), slices.Clone(p.Keys), slices.Clone(p.KnownHosts)
+		p.Hosts, p.Keys, p.KnownHosts = cloneHosts(p.Hosts), slices.Clone(p.Keys), slices.Clone(p.KnownHosts)
 		p.Commands = slices.Clone(p.Commands)
 	}
 	c.Commands = slices.Clone(d.Commands)
 	return &c
+}
+
+func cloneHosts(list []model.Host) []model.Host {
+	list = slices.Clone(list)
+	for i := range list {
+		list[i].MoreGroups = slices.Clone(list[i].MoreGroups)
+	}
+	return list
 }
 
 // canonical is the one JSON form used for files and comparisons: field order

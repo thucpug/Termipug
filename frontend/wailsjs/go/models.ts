@@ -43,6 +43,7 @@ export namespace main {
 	    text: string;
 	    confirm: boolean;
 	    scope: string;
+	    groupId: string;
 	    hostId: string;
 	
 	    static createFrom(source: any = {}) {
@@ -56,6 +57,7 @@ export namespace main {
 	        this.text = source["text"];
 	        this.confirm = source["confirm"];
 	        this.scope = source["scope"];
+	        this.groupId = source["groupId"];
 	        this.hostId = source["hostId"];
 	    }
 	}
@@ -65,6 +67,7 @@ export namespace main {
 	    text: string;
 	    confirm: boolean;
 	    scope: string;
+	    groupId: string;
 	    group: string;
 	    shared: boolean;
 	    readOnly: boolean;
@@ -80,6 +83,7 @@ export namespace main {
 	        this.text = source["text"];
 	        this.confirm = source["confirm"];
 	        this.scope = source["scope"];
+	        this.groupId = source["groupId"];
 	        this.group = source["group"];
 	        this.shared = source["shared"];
 	        this.readOnly = source["readOnly"];
@@ -129,7 +133,7 @@ export namespace main {
 	    addr: string;
 	    port: number;
 	    user: string;
-	    groupId: string;
+	    groupIds: string[];
 	    auth: string;
 	    keyId: string;
 	    password?: string;
@@ -150,7 +154,7 @@ export namespace main {
 	        this.addr = source["addr"];
 	        this.port = source["port"];
 	        this.user = source["user"];
-	        this.groupId = source["groupId"];
+	        this.groupIds = source["groupIds"];
 	        this.auth = source["auth"];
 	        this.keyId = source["keyId"];
 	        this.password = source["password"];
@@ -167,7 +171,7 @@ export namespace main {
 	    addr: string;
 	    port: number;
 	    user: string;
-	    groupId: string;
+	    groupIds: string[];
 	    auth: string;
 	    keyId: string;
 	    os: string;
@@ -191,7 +195,7 @@ export namespace main {
 	        this.addr = source["addr"];
 	        this.port = source["port"];
 	        this.user = source["user"];
-	        this.groupId = source["groupId"];
+	        this.groupIds = source["groupIds"];
 	        this.auth = source["auth"];
 	        this.keyId = source["keyId"];
 	        this.os = source["os"];

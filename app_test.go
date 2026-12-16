@@ -401,14 +401,14 @@ func TestHostEditing(t *testing.T) {
 	if _, err := a.SaveGroup("", "game"); err == nil {
 		t.Fatal("duplicate group name accepted")
 	}
-	h, err := a.SaveHost(HostInput{Addr: " 203.0.113.9 ", User: "root", Auth: model.AuthPassword, Password: pw("x"), GroupID: g.ID})
+	h, err := a.SaveHost(HostInput{Addr: " 203.0.113.9 ", User: "root", Auth: model.AuthPassword, Password: pw("x"), GroupIDs: []string{g.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if h.Name != "203.0.113.9" || h.Port != 22 || !h.HasPassword {
 		t.Fatalf("defaults: %+v", h)
 	}
-	in := HostInput{ID: h.ID, Name: "Moi", Addr: h.Addr, Port: 2222, User: "root", Auth: model.AuthPassword, GroupID: g.ID}
+	in := HostInput{ID: h.ID, Name: "Moi", Addr: h.Addr, Port: 2222, User: "root", Auth: model.AuthPassword, GroupIDs: []string{g.ID}}
 	if h, err = a.SaveHost(in); err != nil || !h.HasPassword {
 		t.Fatalf("nil password must keep the saved one: %+v %v", h, err)
 	}
@@ -421,7 +421,7 @@ func TestHostEditing(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, _ := a.List()
-	if len(l.Groups) != 0 || len(l.Hosts) != 1 || l.Hosts[0].GroupID != "" {
+	if len(l.Groups) != 0 || len(l.Hosts) != 1 || len(l.Hosts[0].GroupIDs) != 0 {
 		t.Fatalf("after group delete: %+v", l)
 	}
 	if b, _ := json.Marshal(l); bytes.Contains(b, []byte(`"password":`)) {
@@ -643,8 +643,8 @@ func TestHostExpiry(t *testing.T) {
 	}
 
 	// Moving to a group sends the whole host back, date included, as toInput does.
-	in = HostInput{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, Auth: h.Auth, GroupID: g.ID, ExpiresAt: h.ExpiresAt}
-	if h, err = a.SaveHost(in); err != nil || h.ExpiresAt != "2028-02-29" || h.GroupID != g.ID {
+	in = HostInput{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, Auth: h.Auth, GroupIDs: []string{g.ID}, ExpiresAt: h.ExpiresAt}
+	if h, err = a.SaveHost(in); err != nil || h.ExpiresAt != "2028-02-29" || !slices.Equal(h.GroupIDs, []string{g.ID}) {
 		t.Fatalf("move: %+v %v", h, err)
 	}
 	// Detecting the OS on connect writes the host directly and must keep the date too.
@@ -779,7 +779,7 @@ func TestSavedCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := func(name, group string) string {
-		h, err := a.SaveHost(HostInput{Name: name, Addr: "203.0.113.5", User: "root", Auth: model.AuthPassword, Password: pw("p"), GroupID: group})
+		h, err := a.SaveHost(HostInput{Name: name, Addr: "203.0.113.5", User: "root", Auth: model.AuthPassword, Password: pw("p"), GroupIDs: []string{group}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -793,7 +793,7 @@ func TestSavedCommands(t *testing.T) {
 		}
 	}
 	save(CommandInput{Name: "Dia", Text: "df -h\r\n", Scope: "all"})
-	save(CommandInput{Name: "Restart", Text: "cd /root/mu &&\n docker restart game\x1b[A\x03", Scope: "group", HostID: in, Confirm: true})
+	save(CommandInput{Name: "Restart", Text: "cd /root/mu &&\n docker restart game\x1b[A\x03", Scope: "group", GroupID: g.ID, HostID: in, Confirm: true})
 	save(CommandInput{Text: "chi may nay", Scope: "host", HostID: in})
 	names := func(id string) string {
 		t.Helper()
@@ -859,5 +859,124 @@ func TestSavedCommands(t *testing.T) {
 	l, _ = a.Commands("")
 	if err := a.DeleteCommand(l[0].ID); err != nil || names("") != "all:Restart" {
 		t.Fatal(err, names(""))
+	}
+}
+
+func TestHostInSeveralGroups(t *testing.T) {
+	a, _ := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, n := range []string{"JX1", "MU", "Web"} {
+		g, err := a.SaveGroup("", n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = g.ID
+	}
+	in := HostInput{Name: "chung", Addr: "203.0.113.5", User: "root", Auth: model.AuthPassword, Password: pw("p"), GroupIDs: []string{ids["MU"], "", ids["JX1"], ids["MU"]}}
+	h, err := a.SaveHost(in)
+	if err != nil || !slices.Equal(h.GroupIDs, []string{ids["MU"], ids["JX1"]}) {
+		t.Fatal(h.GroupIDs, err)
+	}
+	if _, err := a.SaveHost(HostInput{Addr: "x", User: "root", Auth: model.AuthPassword, GroupIDs: []string{ids["MU"], "khong-co"}}); err == nil {
+		t.Fatal("unknown group accepted")
+	}
+	count := func() string {
+		l, err := a.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, g := range l.Groups {
+			out = append(out, fmt.Sprint(g.Name, g.Count))
+		}
+		return strings.Join(out, " ")
+	}
+	if got := count(); got != "JX11 MU1 Web0" {
+		t.Fatal(got)
+	}
+
+	// Commands of both groups apply, and both shares contain the host without
+	// naming the other group.
+	for _, n := range []string{"JX1", "MU", "Web"} {
+		if err := a.SaveCommand(CommandInput{Name: "lenh " + n, Text: "x", Scope: "group", GroupID: ids[n]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmds, _ := a.Commands(h.ID)
+	if len(cmds) != 2 || cmds[0].Group != "JX1" || cmds[1].Group != "MU" || cmds[1].GroupID != ids["MU"] {
+		t.Fatalf("%+v", cmds)
+	}
+	_ = a.store.View(func(d *model.Data) error {
+		for _, n := range []string{"JX1", "MU"} {
+			if p, _ := sharePayload(d, ids[n], ""); len(p.Hosts) != 1 || len(p.Hosts[0].Groups()) != 0 {
+				t.Errorf("%s: %+v", n, p.Hosts)
+			}
+		}
+		if p, _ := sharePayload(d, ids["Web"], ""); len(p.Hosts) != 0 {
+			t.Errorf("Web: %+v", p.Hosts)
+		}
+		return nil
+	})
+
+	// A copy is in the same groups; deleting one group leaves the other.
+	c, err := a.DuplicateHost(h.ID)
+	if err != nil || !slices.Equal(c.GroupIDs, h.GroupIDs) {
+		t.Fatal(c.GroupIDs, err)
+	}
+	if err := a.DeleteGroup(ids["MU"]); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != "JX12 Web0" {
+		t.Fatal(got)
+	}
+	if err := a.DeleteGroup(ids["JX1"]); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := a.List()
+	if len(l.Hosts) != 2 || len(l.Hosts[0].GroupIDs)+len(l.Hosts[1].GroupIDs) != 0 {
+		t.Fatalf("%+v", l.Hosts)
+	}
+
+	// Data from before there could be several groups.
+	var old model.Host
+	if err := json.Unmarshal([]byte(`{"id":"1","name":"cu","groupId":"g"}`), &old); err != nil || !old.InGroup("g") || len(old.Groups()) != 1 || old.InGroup("") {
+		t.Fatalf("%+v %v", old, err)
+	}
+}
+
+func TestCheckHosts(t *testing.T) {
+	a, _ := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	srv := startServer(t)
+	up := addHost(t, a, srv, "mat-khau-nao-cung-duoc") // no login happens
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	down, err := a.SaveHost(HostInput{Name: "tat", Addr: "127.0.0.1", Port: port, User: "root", Auth: model.AuthPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	got := map[string]HostCheck{}
+	a.emit = func(name string, data ...any) {
+		if name == "host:check" {
+			mu.Lock()
+			defer mu.Unlock()
+			got[data[0].(HostCheck).ID] = data[0].(HostCheck)
+		}
+	}
+	if err := a.CheckHosts([]string{up.ID, down.ID, "da-xoa", "wsl:Ubuntu"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got[up.ID].OK || got[up.ID].MS < 1 || got[down.ID].OK || got[down.ID].Message == "" {
+		t.Fatalf("%+v", got)
 	}
 }

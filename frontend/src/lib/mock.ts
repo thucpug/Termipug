@@ -53,7 +53,7 @@ const shareCode: Record<string, string> = { 'g-game': 'TPUG1-9f2KxQ7mVb3LrT8dYwZ
 
 function host(id: string, name: string, user: string, addr: string, os: string, groupId: string, lastUsed: number, extra: Partial<HostView> = {}): HostView {
   return {
-    id, name, addr, port: 22, user, groupId, auth: 'password', keyId: '', os, osManual: false, note: '',
+    id, name, addr, port: 22, user, groupIds: groupId ? [groupId] : [], auth: 'password', keyId: '', os, osManual: false, note: '',
     legacyAlgos: false, expiresAt: '', lastUsed, hasPassword: true, readOnly: false, sharedBy: '', ...extra,
   };
 }
@@ -283,7 +283,7 @@ function groupViews(): GroupView[] {
   const list = groups.map((g) => ({
     id: g.id,
     name: g.name,
-    count: hosts.filter((h) => h.groupId === g.id).length,
+    count: hosts.filter((h) => h.groupIds.includes(g.id)).length,
     shared: (shares[g.id] ?? []).length > 0,
     recipients: (shares[g.id] ?? []).map((r) => r.email),
     readOnly: false,
@@ -363,10 +363,10 @@ const app: GoApp = {
   },
   ReorderGroups: async () => {},
   Commands: async () => [
-    { id: 'c1', name: 'Restart game', text: 'cd /root/mu && docker compose restart game-server', confirm: true, scope: 'group', group: 'Game', shared: true, readOnly: false },
-    { id: 'c2', name: 'Xem log game', text: 'docker compose logs -f --tail 100 game-server', confirm: false, scope: 'group', group: 'Game', shared: true, readOnly: false },
-    { id: 'c3', name: 'Ai đang dò mật khẩu', text: 'lastb | head -20', confirm: false, scope: 'all', group: '', shared: false, readOnly: false },
-    { id: 'c4', name: 'Ổ đĩa đầy vì đâu', text: 'du -xh / 2>/dev/null | sort -h | tail -20', confirm: false, scope: 'all', group: '', shared: false, readOnly: false },
+    { id: 'c1', name: 'Restart game', text: 'cd /root/mu && docker compose restart game-server', confirm: true, scope: 'group', groupId: 'g-game', group: 'Game', shared: true, readOnly: false },
+    { id: 'c2', name: 'Xem log game', text: 'docker compose logs -f --tail 100 game-server', confirm: false, scope: 'group', groupId: 'g-game', group: 'Game', shared: true, readOnly: false },
+    { id: 'c3', name: 'Ai đang dò mật khẩu', text: 'lastb | head -20', confirm: false, scope: 'all', groupId: '', group: '', shared: false, readOnly: false },
+    { id: 'c4', name: 'Ổ đĩa đầy vì đâu', text: 'du -xh / 2>/dev/null | sort -h | tail -20', confirm: false, scope: 'all', groupId: '', group: '', shared: false, readOnly: false },
   ],
   SaveCommand: async () => {},
   DeleteCommand: async () => {},
@@ -387,7 +387,7 @@ const app: GoApp = {
   },
   DeleteGroup: async (id) => {
     groups = groups.filter((g) => g.id !== id);
-    hosts = hosts.map((h) => (h.groupId === id ? { ...h, groupId: '' } : h));
+    hosts = hosts.map((h) => ({ ...h, groupIds: h.groupIds.filter((g) => g !== id) }));
     changed();
   },
 
@@ -449,6 +449,9 @@ const app: GoApp = {
     }, 900);
   },
   AutoReconnect: async () => {},
+  CheckHosts: async (ids) => {
+    await Promise.all(ids.map(async (id, i) => { await new Promise((r) => setTimeout(r, 150 + i * 90)); emit('host:check', { id, ok: i % 4 !== 2, ms: 20 + i * 7, message: 'Máy chủ không phản hồi trong thời gian chờ.' }); }));
+  },
   SessionInput: async (sid, data) => {
     const s = sims.get(sid);
     if (!s) return;
@@ -591,7 +594,7 @@ function info(gid: string): ShareInfo {
     name: g?.name ?? '',
     code: shareCode[gid] ?? '',
     recipients: shares[gid] ?? [],
-    blockedHosts: hosts.filter((h) => h.groupId === gid && h.auth === 'machine').map((h) => ({ id: h.id, name: h.name })),
+    blockedHosts: hosts.filter((h) => h.groupIds.includes(gid) && h.auth === 'machine').map((h) => ({ id: h.id, name: h.name })),
   };
 }
 
