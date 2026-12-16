@@ -24,7 +24,7 @@ import (
 	"termipug/internal/vault"
 )
 
-const version = "0.1.0"
+const version = "1.0.0"
 
 // DPAPI entropy strings keep the protected files from being swapped.
 const (

@@ -7,5 +7,5 @@
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": { "name": "puglion" },
-  "info": { "productName": "Termipug", "productVersion": "0.1.0", "comments": "Quan ly SSH VPS ca nhan" }
+  "info": { "productName": "Termipug", "productVersion": "1.0.0", "copyright": "Copyright (c) 2026 puglion", "comments": "Quan ly SSH VPS ca nhan" }
 }
