@@ -1,0 +1,264 @@
+// Types shared with the Go side. See docs/architecture.md, "Giao diện gọi Go".
+// Ids are opaque strings (received ones look like inbox:<inboxId>:<hostId>).
+
+export type VaultState = 'new' | 'locked' | 'open';
+export type SyncKind = 'off' | 'idle' | 'syncing' | 'offline' | 'error' | 'foreign';
+
+export interface SyncState {
+  state: SyncKind;
+  email: string;
+  lastSync: number;
+  message: string;
+}
+
+export interface Status {
+  state: VaultState;
+  sync: SyncState;
+  version: string;
+}
+
+export type AuthKind = 'password' | 'machine' | 'vault';
+
+export interface HostView {
+  id: string;
+  name: string;
+  addr: string;
+  port: number;
+  user: string;
+  groupId: string;
+  auth: AuthKind;
+  keyId: string;
+  os: string;
+  osManual: boolean;
+  note: string;
+  legacyAlgos: boolean;
+  lastUsed: number;
+  hasPassword: boolean;
+  readOnly: boolean;
+  sharedBy: string;
+}
+
+export interface HostInput {
+  id: string;
+  name: string;
+  addr: string;
+  port: number;
+  user: string;
+  groupId: string;
+  auth: AuthKind;
+  keyId: string;
+  /** null keeps the saved password. */
+  password: string | null;
+  os: string;
+  osManual: boolean;
+  note: string;
+  legacyAlgos: boolean;
+}
+
+export interface GroupView {
+  id: string;
+  name: string;
+  count: number;
+  shared: boolean;
+  recipients: string[];
+  readOnly: boolean;
+  sharedBy: string;
+}
+
+export interface HostList {
+  groups: GroupView[];
+  hosts: HostView[];
+}
+
+export interface MachineKey {
+  exists: boolean;
+  path: string;
+  type: string;
+  comment: string;
+  public: string;
+  sha256: string;
+  md5: string;
+  encrypted: boolean;
+  createdAt: number;
+}
+
+export interface KeyView {
+  id: string;
+  name: string;
+  type: string;
+  public: string;
+  fingerprint: string;
+  usedBy: number;
+}
+
+export interface KnownHostView {
+  id: string;
+  addr: string;
+  hostName: string;
+  type: string;
+  fingerprint: string;
+  addedAt: number;
+}
+
+export type LogKind = 'session' | 'sync' | 'share' | 'vault';
+
+export interface LogView {
+  id: string;
+  kind: LogKind;
+  title: string;
+  target: string;
+  start: number;
+  end: number;
+  ok: boolean;
+  result: string;
+  hasOutput: boolean;
+}
+
+export interface Settings {
+  fontFamily: string;
+  fontSize: number;
+  copyOnSelect: boolean;
+  logOutput: boolean;
+  logKeepDays: number;
+  remember: boolean;
+  dataPath: string;
+}
+
+export interface Restore {
+  found: boolean;
+  email: string;
+}
+
+export interface ShareInfo {
+  groupId: string;
+  name: string;
+  code: string;
+  recipients: { email: string; addedAt: number }[];
+  blockedHosts: { id: string; name: string }[];
+}
+
+export type SessionStateKind =
+  | 'connecting'
+  | 'hostkey'
+  | 'hostkey-changed'
+  | 'password'
+  | 'open'
+  | 'closed'
+  | 'lost';
+
+export interface HostKeyInfo {
+  addr: string;
+  type: string;
+  fingerprint: string;
+  oldFingerprint: string;
+  oldAddedAt: number;
+}
+
+export interface SessionStateEvent {
+  sid: string;
+  state: SessionStateKind;
+  message: string;
+  hostKey?: HostKeyInfo;
+  startedAt?: number;
+  canSave?: boolean;
+}
+
+export interface SessionDataEvent {
+  sid: string;
+  b64: string;
+}
+
+export interface SessionLatencyEvent {
+  sid: string;
+  ms: number;
+}
+
+/** Every method the Go App object exposes to the frontend. */
+export interface GoApp {
+  Ready(): Promise<void>;
+  Status(): Promise<Status>;
+  CreateVault(password: string, remember: boolean): Promise<string>;
+  Unlock(secret: string, recovery: boolean, remember: boolean): Promise<void>;
+  Lock(): Promise<void>;
+  SetRemember(on: boolean): Promise<void>;
+  ChangePassword(oldPassword: string, newPassword: string): Promise<void>;
+  NewRecoveryCode(password: string): Promise<string>;
+  SaveRecoveryFile(code: string): Promise<void>;
+
+  List(): Promise<HostList>;
+  SaveHost(input: HostInput): Promise<HostView>;
+  DeleteHost(id: string): Promise<void>;
+  DuplicateHost(id: string): Promise<HostView>;
+  RevealPassword(id: string): Promise<string>;
+  SaveGroup(id: string, name: string): Promise<GroupView>;
+  ReorderGroups(ids: string[]): Promise<void>;
+  DeleteGroup(id: string): Promise<void>;
+
+  MachineKey(): Promise<MachineKey>;
+  CreateMachineKey(comment: string, passphrase: string): Promise<MachineKey>;
+  Keys(): Promise<KeyView[]>;
+  SaveMachineKeyToVault(passphrase: string): Promise<KeyView>;
+  ImportKey(name: string, passphrase: string): Promise<KeyView>;
+  DeleteKey(id: string): Promise<void>;
+  InstallKey(hostID: string, keyID: string): Promise<void>;
+
+  KnownHosts(): Promise<KnownHostView[]>;
+  DeleteKnownHost(id: string): Promise<void>;
+
+  OpenSession(hostID: string, cols: number, rows: number): Promise<string>;
+  OpenQuick(target: string, cols: number, rows: number): Promise<string>;
+  Reconnect(sid: string, cols: number, rows: number): Promise<void>;
+  SessionInput(sid: string, b64: string): Promise<void>;
+  SessionResize(sid: string, cols: number, rows: number): Promise<void>;
+  SessionAck(sid: string, n: number): Promise<void>;
+  CloseSession(sid: string): Promise<void>;
+  AnswerHostKey(sid: string, trust: boolean): Promise<void>;
+  AnswerPassword(sid: string, password: string, save: boolean, ok: boolean): Promise<void>;
+  SaveQuickHost(sid: string, name: string): Promise<HostView>;
+
+  Logs(): Promise<LogView[]>;
+  ReadLog(id: string): Promise<string>;
+  ExportLog(id: string): Promise<void>;
+  GetSettings(): Promise<Settings>;
+  SaveSettings(s: Settings): Promise<void>;
+  OpenDataFolder(): Promise<void>;
+  ExportBackup(): Promise<void>;
+
+  GoogleLogin(): Promise<void>;
+  GoogleLogout(): Promise<void>;
+  GoogleRestore(): Promise<Restore>;
+  CancelGoogle(): Promise<void>;
+  SyncNow(): Promise<void>;
+  LinkForeign(password: string): Promise<void>;
+  ShareInfo(groupID: string): Promise<ShareInfo>;
+  ShareGroup(groupID: string, email: string): Promise<ShareInfo>;
+  Unshare(groupID: string, email: string): Promise<ShareInfo>;
+  JoinShare(code: string): Promise<void>;
+  ImportShareFile(code: string): Promise<void>;
+  LeaveShare(groupID: string): Promise<void>;
+}
+
+/** The part of window.runtime that Termipug uses. */
+export interface WailsRuntime {
+  EventsOnMultiple(name: string, cb: (...data: unknown[]) => void, max: number): () => void;
+  WindowMinimise(): void;
+  WindowToggleMaximise(): void;
+  Quit(): void;
+  ClipboardGetText(): Promise<string>;
+  ClipboardSetText(text: string): Promise<boolean>;
+}
+
+export interface EventMap {
+  'session:data': SessionDataEvent;
+  'session:state': SessionStateEvent;
+  'session:latency': SessionLatencyEvent;
+  'hosts:changed': undefined;
+  'sync:state': SyncState;
+}
+
+/** What a backend (real Go or the browser mock) provides. */
+export interface Backend {
+  app: GoApp;
+  runtime: WailsRuntime;
+  mock: boolean;
+}

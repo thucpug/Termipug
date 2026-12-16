@@ -1,0 +1,573 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"termipug/internal/model"
+)
+
+const (
+	testMaster = "mat-khau-chinh-123"
+	testPass   = "S3cret-VPS-pass"
+)
+
+// sshServer is a tiny shell: it echoes input and answers "cat /etc/os-release".
+type sshServer struct {
+	addr string
+	port int
+
+	mu     sync.Mutex
+	signer ssh.Signer
+	os     string
+	conns  []net.Conn
+	pty    string // "cols x rows" of the last terminal
+}
+
+func newSigner(t *testing.T) ssh.Signer {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func startServer(t *testing.T) *sshServer {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &sshServer{addr: "127.0.0.1", port: ln.Addr().(*net.TCPAddr).Port, signer: newSigner(t), os: "ubuntu"}
+	t.Cleanup(func() { ln.Close(); s.drop() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			s.mu.Lock()
+			s.conns = append(s.conns, c)
+			signer, os := s.signer, s.os
+			s.mu.Unlock()
+			go s.serve(c, signer, os)
+		}
+	}()
+	return s
+}
+
+func (s *sshServer) drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		c.Close()
+	}
+	s.conns = nil
+}
+
+func (s *sshServer) serve(c net.Conn, signer ssh.Signer, os string) {
+	cfg := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
+		if string(pw) == testPass {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("denied")
+	}}
+	cfg.AddHostKey(signer)
+	_, chans, reqs, err := ssh.NewServerConn(c, cfg)
+	if err != nil {
+		return
+	}
+	go func() {
+		for r := range reqs {
+			_ = r.Reply(false, nil)
+		}
+	}()
+	for nc := range chans {
+		ch, creqs, err := nc.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			for r := range creqs {
+				_ = r.Reply(true, nil)
+				switch r.Type {
+				case "pty-req":
+					var p struct {
+						Term       string
+						Cols, Rows uint32
+						Rest       []byte `ssh:"rest"`
+					}
+					_ = ssh.Unmarshal(r.Payload, &p)
+					s.mu.Lock()
+					s.pty = fmt.Sprint(p.Cols, "x", p.Rows)
+					s.mu.Unlock()
+				case "shell":
+					go func() {
+						fmt.Fprint(ch, "xin chao\r\n$ ")
+						_, _ = io.Copy(ch, ch)
+						ch.Close()
+					}()
+				case "exec":
+					fmt.Fprintf(ch, "ID=%s\n", os)
+					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ S uint32 }{0}))
+					ch.Close()
+				}
+			}
+		}()
+	}
+}
+
+// recorder stands in for the frontend.
+type recorder struct {
+	mu     sync.Mutex
+	states []sessionState
+	out    bytes.Buffer
+}
+
+func (r *recorder) emit(name string, data ...any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch name {
+	case "session:state":
+		r.states = append(r.states, data[0].(sessionState))
+	case "session:data":
+		b, _ := base64.StdEncoding.DecodeString(data[0].(sessionData).B64)
+		r.out.Write(b)
+	}
+}
+
+func (r *recorder) waitState(t *testing.T, from int, want string) (sessionState, int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		r.mu.Lock()
+		for i := from; i < len(r.states); i++ {
+			if r.states[i].State == want {
+				s := r.states[i]
+				r.mu.Unlock()
+				return s, i + 1
+			}
+		}
+		r.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t.Fatalf("state %q not seen, got %+v", want, r.states[from:])
+	return sessionState{}, 0
+}
+
+func (r *recorder) waitOutput(t *testing.T, want string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		r.mu.Lock()
+		ok := strings.Contains(r.out.String(), want)
+		r.mu.Unlock()
+		if ok {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("output %q not seen", want)
+}
+
+func testApp(t *testing.T, dir string) (*App, *recorder) {
+	t.Helper()
+	a := newApp(filepath.Join(dir, "data"), filepath.Join(dir, "local"))
+	r := &recorder{}
+	a.emit = r.emit
+	t.Cleanup(a.closeVault)
+	return a, r
+}
+
+func pw(s string) *string { return &s }
+
+func addHost(t *testing.T, a *App, s *sshServer, password string) HostView {
+	t.Helper()
+	h, err := a.SaveHost(HostInput{Name: "Game bi mat", Addr: s.addr, Port: s.port, User: "root", Auth: model.AuthPassword, Password: pw(password)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	a, r := testApp(t, dir)
+	if _, err := a.CreateVault(testMaster, true); err != nil {
+		t.Fatal(err)
+	}
+	srv := startServer(t)
+	h := addHost(t, a, srv, testPass)
+
+	sid, err := a.OpenSession(h.ID, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, n := r.waitState(t, 0, "hostkey")
+	if want := ssh.FingerprintSHA256(srv.signer.PublicKey()); st.HostKey.Fingerprint != want {
+		t.Fatalf("fingerprint %s, want %s", st.HostKey.Fingerprint, want)
+	}
+	if err := a.AnswerHostKey(sid, true); err != nil {
+		t.Fatal(err)
+	}
+	st, n = r.waitState(t, n, "open")
+	if st.StartedAt == 0 {
+		t.Fatal("open without startedAt")
+	}
+	r.waitOutput(t, "xin chao")
+	if err := a.SessionInput(sid, base64.StdEncoding.EncodeToString([]byte("tiếng Việt\r"))); err != nil {
+		t.Fatal(err)
+	}
+	r.waitOutput(t, "tiếng Việt")
+
+	// The distro is detected and saved.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		l, _ := a.List()
+		if l.Hosts[0].OS == "ubuntu" && l.Hosts[0].LastUsed > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("os not detected: %+v", l.Hosts[0])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// A dropped connection is reported, and reconnecting asks nothing.
+	srv.drop()
+	_, n = r.waitState(t, n, "lost")
+	if err := a.Reconnect(sid, 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	_, n = r.waitState(t, n, "open")
+
+	// A changed host key is blocked before any password is sent.
+	srv.mu.Lock()
+	srv.signer = newSigner(t)
+	srv.mu.Unlock()
+	srv.drop()
+	_, n = r.waitState(t, n, "lost")
+	if err := a.Reconnect(sid, 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	st, n = r.waitState(t, n, "hostkey-changed")
+	if st.HostKey.OldFingerprint == "" || st.HostKey.OldFingerprint == st.HostKey.Fingerprint {
+		t.Fatalf("old key missing: %+v", st.HostKey)
+	}
+	_ = a.AnswerHostKey(sid, false)
+	r.waitState(t, n, "closed")
+	_ = a.CloseSession(sid)
+
+	list, err := a.Logs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range list {
+		if text, _ := a.ReadLog(e.ID); strings.Contains(text, "tiếng Việt") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("session output not in the logs: %+v", list)
+	}
+
+	// Nothing readable on disk.
+	a.closeVault()
+	for _, secret := range []string{testPass, testMaster, "Game bi mat", "xin chao", "tiếng Việt"} {
+		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if b, _ := os.ReadFile(p); bytes.Contains(b, []byte(secret)) {
+					t.Errorf("%q is readable in %s", secret, p)
+				}
+			}
+			return nil
+		})
+	}
+}
+
+func TestWrongPasswordIsAskedAndSaved(t *testing.T) {
+	a, r := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	srv := startServer(t)
+	h := addHost(t, a, srv, "sai")
+	sid, err := a.OpenSession(h.ID, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, n := r.waitState(t, 0, "hostkey")
+	_ = a.AnswerHostKey(sid, true)
+	st, n := r.waitState(t, n, "password")
+	if !st.CanSave {
+		t.Fatal("saving the password should be offered")
+	}
+	_ = a.AnswerPassword(sid, testPass, true, true)
+	r.waitState(t, n, "open")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if got, _ := a.RevealPassword(h.ID); got == testPass {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("password was not saved")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRememberAndLock(t *testing.T) {
+	dir := t.TempDir()
+	a, _ := testApp(t, dir)
+	code, err := a.CreateVault(testMaster, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.closeVault()
+
+	b, _ := testApp(t, dir)
+	start := time.Now()
+	b.unlockRemembered()
+	if b.Status().State != "open" {
+		t.Fatal("a remembered computer should open by itself")
+	}
+	t.Logf("remembered unlock: %v", time.Since(start))
+	if err := b.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	if b.Status().State != "locked" {
+		t.Fatal("not locked")
+	}
+
+	c, _ := testApp(t, dir)
+	c.unlockRemembered()
+	if c.Status().State != "locked" {
+		t.Fatal("Lock must forget the computer")
+	}
+	if err := c.Unlock("sai mat khau", false, false); err == nil {
+		t.Fatal("wrong password accepted")
+	}
+	if err := c.Unlock(strings.ToLower(code), true, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHostEditing(t *testing.T) {
+	a, _ := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	g, err := a.SaveGroup("", "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SaveGroup("", "game"); err == nil {
+		t.Fatal("duplicate group name accepted")
+	}
+	h, err := a.SaveHost(HostInput{Addr: " 203.0.113.9 ", User: "root", Auth: model.AuthPassword, Password: pw("x"), GroupID: g.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Name != "203.0.113.9" || h.Port != 22 || !h.HasPassword {
+		t.Fatalf("defaults: %+v", h)
+	}
+	in := HostInput{ID: h.ID, Name: "Moi", Addr: h.Addr, Port: 2222, User: "root", Auth: model.AuthPassword, GroupID: g.ID}
+	if h, err = a.SaveHost(in); err != nil || !h.HasPassword {
+		t.Fatalf("nil password must keep the saved one: %+v %v", h, err)
+	}
+	for _, bad := range []HostInput{{User: "root"}, {Addr: "a b", User: "root"}, {Addr: "a", User: ""}, {Addr: "a", User: "r", Port: 70000}, {Addr: "a", User: "r", Auth: model.AuthVault, KeyID: "x"}} {
+		if _, err := a.SaveHost(bad); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	if err := a.DeleteGroup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := a.List()
+	if len(l.Groups) != 0 || len(l.Hosts) != 1 || l.Hosts[0].GroupID != "" {
+		t.Fatalf("after group delete: %+v", l)
+	}
+	if b, _ := json.Marshal(l); bytes.Contains(b, []byte(`"password":`)) {
+		t.Fatal("List must not carry passwords")
+	}
+}
+
+func TestSharePayloadLeavesPersonalKeyOut(t *testing.T) {
+	d := &model.Data{
+		Groups: []model.Group{{Meta: model.Meta{ID: "g"}, Name: "Game"}},
+		Keys:   []model.Key{{Meta: model.Meta{ID: "k1"}, Private: "one"}, {Meta: model.Meta{ID: "k2"}, Private: "two"}, {Meta: model.Meta{ID: "k3"}, Private: "rieng", Personal: true}},
+		Hosts: []model.Host{
+			{Meta: model.Meta{ID: "1"}, Name: "a", Addr: "1.1.1.1", Port: 22, GroupID: "g", Auth: model.AuthPassword, Password: "p", Note: "rieng tu"},
+			{Meta: model.Meta{ID: "2"}, Name: "b", Addr: "1.1.1.2", Port: 22, GroupID: "g", Auth: model.AuthMachine},
+			{Meta: model.Meta{ID: "3"}, Name: "c", Addr: "1.1.1.3", Port: 22, GroupID: "g", Auth: model.AuthVault, KeyID: "k1"},
+			{Meta: model.Meta{ID: "4"}, Name: "khac", Addr: "1.1.1.4", Port: 22, Auth: model.AuthVault, KeyID: "k2"},
+			{Meta: model.Meta{ID: "5", Deleted: true}, GroupID: "g"},
+			{Meta: model.Meta{ID: "6"}, Name: "key rieng", Addr: "1.1.1.6", Port: 22, GroupID: "g", Auth: model.AuthVault, KeyID: "k3"},
+		},
+		KnownHosts: []model.KnownHost{{Meta: model.Meta{ID: "x"}, Addr: "1.1.1.1:22"}, {Meta: model.Meta{ID: "y"}, Addr: "1.1.1.4:22"}},
+	}
+	p, blocked := sharePayload(d, "g", "toi@example.com")
+	if len(p.Hosts) != 2 || len(p.Keys) != 1 || p.Keys[0].ID != "k1" || len(p.KnownHosts) != 1 || p.Hosts[0].Note != "" {
+		t.Fatalf("payload: %+v", p)
+	}
+	if len(blocked) != 2 || blocked[0].ID != "2" || blocked[1].ID != "6" {
+		t.Fatalf("blocked: %+v", blocked)
+	}
+}
+
+func TestReceivedGroupIsReadOnly(t *testing.T) {
+	a, r := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	srv := startServer(t)
+	in := model.Inbox{Meta: model.Meta{ID: "file1", UpdatedAt: 1}, FileID: "file1", Payload: model.SharePayload{GroupName: "Game", Owner: "banbe@example.com",
+		Hosts: []model.Host{{Meta: model.Meta{ID: "h1"}, Name: "Chung", Addr: srv.addr, Port: srv.port, User: "root", Auth: model.AuthPassword, Password: testPass}},
+		KnownHosts: []model.KnownHost{{Meta: model.Meta{ID: "k"}, Addr: net.JoinHostPort(srv.addr, fmt.Sprint(srv.port)), Type: srv.signer.PublicKey().Type(),
+			Key: base64.StdEncoding.EncodeToString(srv.signer.PublicKey().Marshal()), Fingerprint: ssh.FingerprintSHA256(srv.signer.PublicKey())}}}}
+	if err := a.store.Update(func(d *model.Data) error { d.Inboxes = append(d.Inboxes, in); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	l, err := a.List()
+	if err != nil || len(l.Hosts) != 1 || !l.Hosts[0].ReadOnly || l.Hosts[0].SharedBy != "banbe@example.com" || !l.Groups[0].ReadOnly {
+		t.Fatalf("%+v %v", l, err)
+	}
+	id := l.Hosts[0].ID
+	if err := a.DeleteHost(id); err == nil {
+		t.Fatal("deleted a read-only host")
+	}
+	if _, err := a.SaveHost(HostInput{ID: id, Addr: "x", User: "root", Auth: model.AuthPassword}); err == nil {
+		t.Fatal("edited a read-only host")
+	}
+	if _, err := a.OpenSession(id, 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(t, 0, "open") // the owner's trusted host key is used, so no question
+	if err := a.LeaveShare(l.Groups[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = a.List(); len(l.Hosts)+len(l.Groups) != 0 {
+		t.Fatalf("still listed: %+v", l)
+	}
+}
+
+func TestLogoFollowsTheOS(t *testing.T) {
+	a, r := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	srv := startServer(t)
+	h := addHost(t, a, srv, testPass)
+	osIs := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			l, _ := a.List()
+			if l.Hosts[0].OS == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("os %q, want %q", l.Hosts[0].OS, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	reinstall := func(os string) {
+		srv.mu.Lock()
+		srv.os = os
+		srv.mu.Unlock()
+	}
+
+	sid, err := a.OpenSession(h.ID, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, n := r.waitState(t, 0, "hostkey")
+	_ = a.AnswerHostKey(sid, true)
+	_, n = r.waitState(t, n, "open")
+	osIs("ubuntu")
+
+	// The VPS is reinstalled with another distro.
+	reinstall("debian")
+	if err := a.Reconnect(sid, 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	_, n = r.waitState(t, n, "open")
+	osIs("debian")
+
+	// A logo picked by hand stays.
+	if _, err := a.SaveHost(HostInput{ID: h.ID, Name: h.Name, Addr: h.Addr, Port: h.Port, User: h.User, Auth: h.Auth, OS: "kali", OSManual: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Reconnect(sid, 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(t, n, "open")
+	time.Sleep(300 * time.Millisecond)
+	osIs("kali")
+}
+
+func TestGroupOrder(t *testing.T) {
+	a, _ := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, n := range []string{"Web", "Game", "CDN"} {
+		g, err := a.SaveGroup("", n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[n] = g.ID
+	}
+	order := func() string {
+		l, err := a.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, g := range l.Groups {
+			names = append(names, g.Name)
+		}
+		return strings.Join(names, " ")
+	}
+	if got := order(); got != "CDN Game Web" {
+		t.Fatalf("before ordering: %s", got)
+	}
+	if err := a.ReorderGroups([]string{ids["Web"], ids["CDN"], ids["Game"]}); err != nil {
+		t.Fatal(err)
+	}
+	s := a.GetSettings()
+	s.FontSize = 18
+	if err := a.SaveSettings(s); err != nil { // must not lose the order
+		t.Fatal(err)
+	}
+	if _, err := a.SaveGroup("", "Am"); err != nil { // a new group goes last
+		t.Fatal(err)
+	}
+	if got := order(); got != "Web CDN Game Am" {
+		t.Fatalf("after ordering: %s", got)
+	}
+}

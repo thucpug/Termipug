@@ -1,0 +1,305 @@
+# Kiến trúc Termipug
+
+App desktop Windows quản lý SSH VPS cá nhân. Go + Wails v2 + Svelte 5 + xterm.js, đóng gói một file exe.
+Ưu tiên: khởi động nhanh, nhẹ, ít thư viện. Giao diện tiếng Việt; code, tên biến và comment tiếng Anh.
+
+Mục tiêu: thấy danh sách host dưới 1 giây, exe dưới 20 MB, RAM dưới 150 MB khi chưa mở terminal.
+
+Các chữ ký dưới đây là hợp đồng giữa các package. Muốn đổi phải sửa file này và mọi nơi dùng.
+
+## Phân chia
+
+| Package | Việc | Phụ thuộc |
+|---|---|---|
+| `internal/model` | kiểu dữ liệu chung | không |
+| `internal/keystore` | DPAPI | `x/sys/windows` |
+| `internal/vault` | mã hóa, đọc/ghi, gộp | model |
+| `internal/sshx` | kết nối, phiên terminal, host key, distro | model |
+| `internal/sshkey` | key của máy, fingerprint, cài key | model |
+| `internal/logs` | lịch sử và nội dung phiên, mã hóa | không |
+| `internal/gdrive` | OAuth, đồng bộ, chia sẻ | model, vault |
+| `app.go` | nối các phần, hàm cho giao diện | tất cả |
+
+Các package trong `internal` không import Wails và không import lẫn nhau ngoài bảng trên.
+Thông báo lỗi trả về cho người dùng viết tiếng Việt, nói rõ chuyện gì và cách xử lý. Không bao giờ ghi mật khẩu, private key hay khóa vào lỗi hoặc log.
+
+## internal/keystore
+
+```go
+func Protect(plain []byte, entropy string) ([]byte, error)    // DPAPI, current user
+func Unprotect(blob []byte, entropy string) ([]byte, error)
+```
+
+## internal/vault
+
+File `%APPDATA%\Termipug\vault.tpv`: JSON gồm `format:"termipug-vault"`, `version:1`, `vaultId`, tham số Argon2id, salt, khóa dữ liệu (DEK) được bọc bằng mật khẩu và bằng mã khôi phục, nonce, ciphertext base64.
+XChaCha20-Poly1305, toàn bộ header là AAD. Argon2id 64 MiB, t=3, p=4. Ghi file tạm, fsync, rename; giữ 5 backup trong `backups\`.
+Khi đọc file phải giới hạn tham số Argon2 để file lạ không làm cạn RAM.
+
+```go
+var ErrWrongSecret, ErrCorrupt, ErrLocked, ErrDifferentVault error
+
+type Store struct{ /* an toàn khi gọi từ nhiều goroutine */ }
+
+func New(dir string) *Store
+func (s *Store) Exists() bool
+func (s *Store) IsOpen() bool
+func (s *Store) ID() string
+func (s *Store) Create(password string) (recoveryCode string, err error)
+func (s *Store) UnlockPassword(password string) error
+func (s *Store) UnlockRecovery(code string) error   // bỏ qua hoa thường, dấu gạch, khoảng trắng
+func (s *Store) UnlockKey(dek []byte) error         // đường nhanh khi máy đã nhớ, không chạy Argon2
+func (s *Store) ExportKey() ([]byte, error)         // DEK, để keystore bọc bằng DPAPI
+func (s *Store) SubKey(purpose string) ([]byte, error) // HKDF từ DEK, 32 byte
+func (s *Store) Lock()                              // xóa khóa và dữ liệu khỏi bộ nhớ trong khả năng của Go
+func (s *Store) View(fn func(d *model.Data) error) error   // không được sửa d
+func (s *Store) Update(fn func(d *model.Data) error) error // sửa bản sao, ghi đĩa xong mới nhận; fn lỗi thì không đổi gì
+func (s *Store) ChangePassword(newPassword string) error
+func (s *Store) NewRecoveryCode() (string, error)
+func (s *Store) VerifyPassword(password string) error
+func (s *Store) OnChange(fn func())                 // gọi sau mỗi lần Update ghi thành công
+
+// đồng bộ
+func (s *Store) Raw() ([]byte, error)               // nội dung file đang mã hóa, để tải lên
+func (s *Store) MergeRemote(raw []byte) (changedLocal, remoteStale bool, err error) // cùng vaultId; khác thì ErrDifferentVault
+func (s *Store) AdoptForeign(raw []byte, password string) error // vault này trở thành vault trong raw (vaultId, DEK, mật khẩu, mã khôi phục của nó), dữ liệu đang có được gộp vào
+func (s *Store) Install(raw []byte) error           // máy mới: đặt file tải từ Drive làm vault, chỉ khi chưa có vault
+func Merge(a, b model.Data) model.Data              // thuần túy, giao hoán; bằng UpdatedAt thì chọn theo cách cố định
+
+// file chia sẻ
+func SealShare(p model.SharePayload, key []byte) ([]byte, error)
+func OpenShare(raw, key []byte) (model.SharePayload, error)
+func EncodeShareCode(fileID string, key []byte) string            // "TPUG1-..." có checksum
+func DecodeShareCode(code string) (fileID string, key []byte, err error)
+```
+
+`MergeRemote`: header (mật khẩu, mã khôi phục) đổi ở máy khác cũng phải được nhận, theo `headerUpdatedAt`.
+Mã khôi phục: 120 bit ngẫu nhiên, 24 ký tự chia 6 nhóm 4, bảng chữ không có ký tự dễ nhầm.
+
+## internal/sshx
+
+```go
+type Credentials struct {
+	Password   string
+	PrivateKey []byte // PEM
+	Passphrase string
+}
+type Target struct {
+	Addr   string; Port int; User string
+	Creds  Credentials
+	Legacy bool
+	Known  []model.KnownHost // các key đã tin của Addr:Port
+	DetectOS bool
+}
+type HostKeyPrompt struct {
+	Addr string; Type string; Key string; Fingerprint string
+	Changed bool; Old []model.KnownHost
+}
+type Handler interface {
+	HostKey(ctx context.Context, p HostKeyPrompt) bool              // chặn đến khi người dùng trả lời; true = tin
+	Password(ctx context.Context, reason string) (pw string, ok bool) // hỏi lại khi bị từ chối
+	Opened()
+	Output(p []byte)    // đã gom khoảng 10 ms; p không được giữ lại sau khi hàm trả về
+	OS(id string)
+	Closed(err error)   // gọi đúng một lần; nil = người dùng hoặc shell thoát bình thường
+}
+type Session struct{}
+func Dial(ctx context.Context, t Target, cols, rows int, h Handler) *Session // trả về ngay, chạy nền
+func (s *Session) Write(p []byte) error
+func (s *Session) Resize(cols, rows int) error
+func (s *Session) Ack(n int)            // giao diện đã vẽ n byte; quá 1 MiB chưa ack thì ngừng đọc
+func (s *Session) Latency() time.Duration
+func (s *Session) Close()
+
+func Run(ctx context.Context, t Target, h Handler, cmd string, stdin []byte) (out []byte, err error) // lệnh đơn, dùng để cài key
+func ParseOSRelease(s string) string     // trả id distro
+func ParseTarget(s string) (user, addr string, port int, err error) // "user@host:port", hỗ trợ IPv6
+var ErrAuth, ErrHostKeyRejected, ErrTimeout, ErrRefused, ErrUnreachable error
+```
+
+- Host key được kiểm tra trước khi gửi bất kỳ mật khẩu nào. Đã có key lưu thì đặt `HostKeyAlgorithms` theo loại đó trước.
+- Keepalive 30 giây, hỏng 3 lần thì coi là mất kết nối. Timeout kết nối 15 giây.
+- Thử key trước, rồi password, rồi keyboard-interactive bằng cùng mật khẩu.
+- PTY `xterm-256color`. Nhận diện distro chạy ở session riêng sau khi shell đã mở, lỗi thì bỏ qua.
+
+## internal/sshkey
+
+```go
+type Info struct {
+	Exists bool; Path, Type, Comment, Public, SHA256, MD5 string
+	Encrypted bool; CreatedAt int64
+}
+func Machine() (Info, error)                       // ~/.ssh: id_ed25519, id_ecdsa, id_rsa
+func CreateMachine(comment, passphrase string) (Info, error) // ed25519; file đã có thì báo lỗi, không ghi đè
+func LoadMachinePrivate() ([]byte, error)
+func Inspect(privatePEM []byte, passphrase string) (model.Key, error) // dùng khi import
+func InstallCommand(publicLine string) (cmd string, stdin []byte)     // thêm vào authorized_keys, chạy lại không bị trùng
+```
+
+## internal/logs
+
+Thư mục `%LOCALAPPDATA%\Termipug\logs`. Nội dung được mã hóa theo từng khối, ghi nối tiếp được, app tắt đột ngột vẫn đọc được phần đã ghi.
+
+```go
+type Kind string // "session", "sync", "share", "vault"
+type Entry struct {
+	ID string; Kind Kind; Title string; HostID, Target string
+	Start, End int64; OK bool; Result string; HasOutput bool
+}
+type Log struct{}
+func Open(dir string, key []byte) (*Log, error)
+func (l *Log) Begin(title, hostID, target string, withOutput bool) (*Recorder, error)
+func (l *Log) Event(kind Kind, title, result string, ok bool) error
+func (l *Log) List() ([]Entry, error)      // mới nhất trước
+func (l *Log) Read(id string) (string, error) // chữ thuần, đã bỏ mã điều khiển ANSI
+func (l *Log) Prune(keepDays int) error    // 0 = giữ mãi
+func (l *Log) Close() error
+func (r *Recorder) Write(p []byte) (int, error) // không chặn phiên SSH lâu
+func (r *Recorder) End(ok bool, result string) error
+```
+
+## Giao diện gọi Go
+
+Wails sinh binding vào `frontend/wailsjs`. Frontend chỉ gọi qua `frontend/src/lib/api.ts`; khi không có `window.go` (chạy trong trình duyệt) file này dùng dữ liệu giả.
+
+```go
+Status() Status                                   // {state:"new"|"locked"|"open", sync:SyncState, version}
+CreateVault(password string, remember bool) (string, error)   // trả mã khôi phục
+Unlock(secret string, recovery, remember bool) error
+Lock() error
+SetRemember(on bool) error
+ChangePassword(oldPassword, newPassword string) error
+NewRecoveryCode(password string) (string, error)
+SaveRecoveryFile(code string) error               // hộp thoại lưu file
+
+List() HostList                                   // {groups:[GroupView], hosts:[HostView]}
+SaveHost(in HostInput) (HostView, error)          // password null = giữ nguyên
+DeleteHost(id string) error
+DuplicateHost(id string) (HostView, error)
+RevealPassword(id string) (string, error)
+SaveGroup(id, name string) (GroupView, error)     // id rỗng = tạo mới
+ReorderGroups(ids []string) error                 // thứ tự nhóm, đồng bộ theo cài đặt
+DeleteGroup(id string) error                      // host trong nhóm chuyển ra ngoài
+
+MachineKey() (MachineKey, error)
+CreateMachineKey(comment, passphrase string) (MachineKey, error)
+Keys() []KeyView
+SaveMachineKeyToVault(passphrase string) (KeyView, error)
+ImportKey(name, passphrase string) (KeyView, error)  // mở hộp thoại chọn file; id rỗng = người dùng bấm hủy
+DeleteKey(id string) error
+InstallKey(hostID, keyID string) error            // keyID "machine" = key của máy
+
+KnownHosts() []KnownHostView
+DeleteKnownHost(id string) error
+
+OpenSession(hostID string, cols, rows int) (string, error)   // trả session id
+OpenQuick(target string, cols, rows int) (string, error)     // "user@host:port"
+Reconnect(sid string, cols, rows int) error
+SessionInput(sid, b64 string) error
+SessionResize(sid string, cols, rows int) error
+SessionAck(sid string, n int)
+CloseSession(sid string) error
+AnswerHostKey(sid string, trust bool) error
+AnswerPassword(sid, password string, save, ok bool) error
+SaveQuickHost(sid, name string) (HostView, error)
+
+Logs() []LogView
+ReadLog(id string) (string, error)
+ExportLog(id string) error
+GetSettings() Settings
+SaveSettings(s Settings) error
+OpenDataFolder() error
+ExportBackup() error
+```
+
+Kiểu trả về (JSON camelCase):
+
+```ts
+type HostView = { id; name; addr; port; user; groupId; auth; keyId; os; osManual; note; legacyAlgos; lastUsed; hasPassword; readOnly; sharedBy }
+type HostInput = { id; name; addr; port; user; groupId; auth; keyId; password: string|null; os; osManual; note; legacyAlgos }
+type GroupView = { id; name; count; shared: boolean; recipients: string[]; readOnly; sharedBy }
+type MachineKey = { exists; path; type; comment; public; sha256; md5; encrypted; createdAt }
+type KeyView = { id; name; type; public; fingerprint; usedBy: number }
+type KnownHostView = { id; addr; hostName; type; fingerprint; addedAt }
+type LogView = { id; kind; title; target; start; end; ok; result; hasOutput }
+type Settings = { fontFamily; fontSize; copyOnSelect; logOutput; logKeepDays; remember; dataPath }
+type SyncState = { state: "off"|"idle"|"syncing"|"offline"|"error"; email; lastSync; message }
+```
+
+Sự kiện Go gửi sang giao diện:
+
+| Tên | Dữ liệu |
+|---|---|
+| `session:data` | `{sid, b64}` |
+| `session:state` | `{sid, state, message, hostKey?, startedAt?, canSave?}`; `state`: `connecting`, `hostkey`, `hostkey-changed`, `password`, `open`, `closed`, `lost` |
+| `session:latency` | `{sid, ms}` mỗi 30 giây |
+| `hosts:changed` | không có; giao diện gọi lại `List()` |
+| `sync:state` | `SyncState` |
+
+`hostKey` là `{addr, type, fingerprint, oldFingerprint, oldAddedAt}`.
+
+- Sự kiện của một `sid` có thể tới trước khi `OpenSession` trả về, nên giao diện giữ tạm rồi phát lại.
+- `lost` không có `startedAt` nghĩa là chưa từng vào được: tiêu đề là "Không kết nối được", không phải "Mất kết nối".
+- `password` cũng dùng để hỏi mật khẩu của key máy này; `message` nói rõ đang hỏi gì, và khi đó `canSave` là false.
+- Host nhận từ người khác có id dạng `inbox:<inboxId>:<hostId>`, nhóm có id `inbox:<inboxId>`.
+- `Lock()` cũng quên máy này: lần sau phải nhập mật khẩu chính.
+
+### Google
+
+```go
+GoogleLogin() error                   // mở trình duyệt, chờ xong; sau đó đồng bộ
+GoogleLogout() error
+GoogleRestore() (Restore, error)      // máy mới: {found, email}; found thì Status().state chuyển sang "locked"
+CancelGoogle()                        // hủy lượt đang chờ trình duyệt
+SyncNow() error
+LinkForeign(password string) error    // Drive đang có vault khác: chuyển sang dùng vault đó, gộp dữ liệu của máy này vào. password là mật khẩu chính của vault trên Drive
+ShareInfo(groupID string) (ShareInfo, error)
+ShareGroup(groupID, email string) (ShareInfo, error)
+Unshare(groupID, email string) (ShareInfo, error)   // email rỗng = ngừng với mọi người; đổi khóa, có mã mới
+JoinShare(code string) error          // mở Google Picker, chờ xong
+ImportShareFile(code string) error    // dự phòng: chọn file đã tải từ Drive; bấm hủy hộp thoại cũng trả lỗi
+LeaveShare(groupID string) error
+```
+
+```ts
+type Restore = { found: boolean; email: string }
+type ShareInfo = { groupId; name; code: string; recipients: {email; addedAt}[]; blockedHosts: {id; name}[] }
+```
+
+`SyncState.state` có thêm `"foreign"` khi Drive đang giữ một vault khác. `blockedHosts` là các host dùng key cá nhân của máy nên không được chia sẻ. Google không cho biết người nhận đã mở hay chưa, nên giao diện chỉ hiện ngày chia sẻ.
+
+## internal/gdrive
+
+```go
+type Client struct{}
+func New(dir string, protect, unprotect func([]byte) ([]byte, error)) (*Client, error) // token mã hóa trong dir
+func NewFake(dir string, protect, unprotect func([]byte) ([]byte, error), rt http.RoundTripper) (*Client, error) // chỉ cho test của package main
+func (c *Client) Configured() bool           // có OAuth client được nhúng không
+func (c *Client) LoggedIn() bool
+func (c *Client) Email() string
+func (c *Client) Login(ctx context.Context, openURL func(string)) error
+func (c *Client) Logout(ctx context.Context) error
+func (c *Client) PickFile(ctx context.Context, openURL func(string), fileID string) (pickedID string, err error)
+
+type File struct { ID, Name, Revision string; Modified time.Time }
+func (c *Client) FindVault(ctx context.Context) (*File, error)      // nil nếu chưa có
+func (c *Client) Create(ctx context.Context, name string, kind string, data []byte) (*File, error)
+func (c *Client) Download(ctx context.Context, id string) (data []byte, f *File, err error)
+func (c *Client) Update(ctx context.Context, id string, data []byte) (*File, error)
+func (c *Client) Stat(ctx context.Context, id string) (*File, error)
+func (c *Client) Delete(ctx context.Context, id string) error
+func (c *Client) ShareWith(ctx context.Context, id, email string) (permissionID string, err error)
+func (c *Client) Revoke(ctx context.Context, id, permissionID string) error
+var ErrNotConfigured, ErrNotLoggedIn, ErrOffline, ErrNotFound, ErrRevoked error
+
+// Syncer giữ vault trên máy và trên Drive khớp nhau, chạy nền.
+type VaultStore interface { /* phần của vault.Store mà Syncer cần */ }
+type Syncer struct{}
+func NewSyncer(c *Client, v VaultStore, onState func(State)) *Syncer
+func (s *Syncer) Start()                     // đồng bộ ngay rồi mỗi 5 phút
+func (s *Syncer) Kick()                      // sau khi vault đổi; gom 3 giây
+func (s *Syncer) SyncNow(ctx context.Context) error
+func (s *Syncer) Stop()
+```
+
+OAuth client đặt ở `internal/gdrive/client/oauth_client.json` (không commit), nhúng vào exe khi build; thiếu file thì app vẫn build được và báo chưa cấu hình.

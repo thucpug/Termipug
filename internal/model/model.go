@@ -1,0 +1,145 @@
+// Package model holds the data types shared by every Termipug package.
+// It has no behaviour beyond small helpers and imports nothing from the project.
+package model
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"time"
+)
+
+// AuthKind says how a host is logged in to.
+type AuthKind string
+
+const (
+	AuthPassword AuthKind = "password" // Host.Password
+	AuthMachine  AuthKind = "machine"  // the ~/.ssh key of this computer
+	AuthVault    AuthKind = "vault"    // Key with ID == Host.KeyID
+)
+
+// Meta is embedded in every record that syncs. Merging is last-write-wins per
+// record on UpdatedAt; Deleted records stay as tombstones so they do not return.
+type Meta struct {
+	ID        string `json:"id"`
+	UpdatedAt int64  `json:"updatedAt"` // Unix milliseconds
+	Deleted   bool   `json:"deleted,omitempty"`
+}
+
+// Touch marks the record as changed now.
+func (m *Meta) Touch() { m.UpdatedAt = time.Now().UnixMilli() }
+
+// GetMeta lets generic code (merge) reach the embedded Meta.
+func (m Meta) GetMeta() Meta { return m }
+
+type Host struct {
+	Meta
+	Name        string   `json:"name"`
+	Addr        string   `json:"addr"` // IP or domain, no port
+	Port        int      `json:"port"`
+	User        string   `json:"user"`
+	GroupID     string   `json:"groupId,omitempty"`
+	Auth        AuthKind `json:"auth"`
+	Password    string   `json:"password,omitempty"`
+	KeyID       string   `json:"keyId,omitempty"`
+	OS          string   `json:"os,omitempty"`       // distro id: ubuntu, debian, almalinux, rocky, centos, ...
+	OSManual    bool     `json:"osManual,omitempty"` // true: the user picked OS, do not overwrite
+	Note        string   `json:"note,omitempty"`
+	LegacyAlgos bool     `json:"legacyAlgos,omitempty"`
+}
+
+type Group struct {
+	Meta
+	Name string `json:"name"`
+}
+
+// Key is a private key stored inside the vault.
+type Key struct {
+	Meta
+	Name        string `json:"name"`
+	Type        string `json:"type"`    // ssh-ed25519, ssh-rsa, ...
+	Private     string `json:"private"` // OpenSSH PEM
+	Passphrase  string `json:"passphrase,omitempty"`
+	Public      string `json:"public"`             // authorized_keys line
+	Fingerprint string `json:"fingerprint"`        // SHA256:...
+	Personal    bool   `json:"personal,omitempty"` // the ~/.ssh key of a computer: never shared with others
+}
+
+// KnownHost is one trusted host key. ID is Addr + " " + Type, so a host may
+// have several trusted key types.
+type KnownHost struct {
+	Meta
+	Addr        string `json:"addr"` // host:port
+	Type        string `json:"type"`
+	Key         string `json:"key"` // base64 of the wire-format public key
+	Fingerprint string `json:"fingerprint"`
+	AddedAt     int64  `json:"addedAt"`
+}
+
+// Share is a group this user shares out. ID == Group.ID.
+type Share struct {
+	Meta
+	FileID     string      `json:"fileId"`
+	Owner      string      `json:"owner,omitempty"` // Google account holding the file
+	Key        []byte      `json:"key"`             // 32 random bytes encrypting the shared file
+	Recipients []Recipient `json:"recipients"`
+}
+
+type Recipient struct {
+	Email        string `json:"email"`
+	PermissionID string `json:"permissionId"`
+	AddedAt      int64  `json:"addedAt"`
+}
+
+// Inbox is a group somebody shared with this user. Read-only.
+type Inbox struct {
+	Meta
+	FileID    string       `json:"fileId"`
+	Key       []byte       `json:"key"`
+	Payload   SharePayload `json:"payload"`
+	FetchedAt int64        `json:"fetchedAt"`
+}
+
+// SharePayload is the plaintext of a shared file.
+type SharePayload struct {
+	GroupName  string      `json:"groupName"`
+	Owner      string      `json:"owner"`
+	Hosts      []Host      `json:"hosts"`
+	Keys       []Key       `json:"keys"`
+	KnownHosts []KnownHost `json:"knownHosts"`
+	UpdatedAt  int64       `json:"updatedAt"`
+}
+
+type Settings struct {
+	UpdatedAt    int64  `json:"updatedAt"`
+	FontFamily   string `json:"fontFamily"`
+	FontSize     int    `json:"fontSize"`
+	CopyOnSelect bool   `json:"copyOnSelect"`
+	LogOutput    bool   `json:"logOutput"`
+	LogKeepDays  int    `json:"logKeepDays"`          // 0 = keep forever
+	GroupOrder   string `json:"groupOrder,omitempty"` // group ids joined by commas; the rest follow by name
+}
+
+// DefaultSettings has UpdatedAt 0, so any saved settings win a merge.
+func DefaultSettings() Settings {
+	return Settings{FontFamily: "Cascadia Mono", FontSize: 15, CopyOnSelect: true, LogOutput: true, LogKeepDays: 90}
+}
+
+// Data is everything inside the vault.
+type Data struct {
+	Hosts      []Host      `json:"hosts"`
+	Groups     []Group     `json:"groups"`
+	Keys       []Key       `json:"keys"`
+	KnownHosts []KnownHost `json:"knownHosts"`
+	Shares     []Share     `json:"shares"`
+	Inboxes    []Inbox     `json:"inboxes"`
+	Settings   Settings    `json:"settings"`
+}
+
+// NewID returns 16 random bytes as hex.
+func NewID() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}

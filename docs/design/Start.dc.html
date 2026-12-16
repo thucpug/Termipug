@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lần chạy đầu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#17181C}
+a{color:#E8B97A}a:hover{color:#F3CF9C}
+button,input{font:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid #E8B97A;outline-offset:2px}
+.win{width:44px;border:0;background:transparent;color:#B4B6BD}.win:hover{background:#2E3138;color:#fff}
+.ghost{border:0;background:transparent;color:#B4B6BD;border-radius:7px}.ghost:hover{background:#2E3138;color:#F0EFEC}
+.nav{border:0;background:transparent;color:#C6C8CE;border-radius:8px}.nav:hover{background:#25272D}
+.card{background:#212329;border:1px solid #2D3037}.card:hover{background:#282B32;border-color:#4A4E58}
+.tab{color:#B4B6BD}.tab:hover{color:#F0EFEC;background:#25272D}
+
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column; background: #17181C; color: #F0EFEC; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.4">
+<header style="display: flex; align-items: center; min-height: 44px; background: #121316; padding-left: 14px; gap: 14px">
+<div style="display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5C7 4 17 4 19 5.5c1.6 2.4 1.8 6.600.4 10C18 19 15.200 21 12 21s-6-2-7.400-5.500c-1.400-3.400-1.200-7.600.4-10z" fill="#E8B97A"/><path d="M8.300 3.800 3 3.600c-1 2.800-.8 5.800.6 8.200zM15.700 3.800l5.300-.2c1 2.800.8 5.800-.6 8.200z" fill="#6B4F35"/><ellipse cx="12" cy="15.300" rx="4.800" ry="4" fill="#2B2320"/><circle cx="8.300" cy="10.600" r="1.500" fill="#2B2320"/><circle cx="15.700" cy="10.600" r="1.500" fill="#2B2320"/><path d="M10.500 13.600h3L12 15.300z" fill="#E8B97A"/></svg> Termipug</div>
+<div style="flex: 1"></div>
+<div style="display: flex; align-self: stretch">
+<button class="win" type="button" aria-label="Thu nhỏ"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 6h10"/></svg></button>
+<button class="win" type="button" aria-label="Phóng to"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.500" y="1.500" width="9" height="9"/></svg></button>
+<button class="win" type="button" aria-label="Đóng"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1.500 1.500l9 9M10.500 1.500l-9 9"/></svg></button>
+</div>
+</header>
+<main style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px 20px"><div style="width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 18px"><svg width="68" height="68" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5C7 4 17 4 19 5.5c1.6 2.4 1.8 6.600.4 10C18 19 15.200 21 12 21s-6-2-7.400-5.500c-1.400-3.400-1.200-7.600.4-10z" fill="#E8B97A"/><path d="M8.300 3.800 3 3.600c-1 2.800-.8 5.800.6 8.200zM15.700 3.800l5.300-.2c1 2.800.8 5.800-.6 8.200z" fill="#6B4F35"/><ellipse cx="12" cy="15.300" rx="4.800" ry="4" fill="#2B2320"/><circle cx="8.300" cy="10.600" r="1.500" fill="#2B2320"/><circle cx="15.700" cy="10.600" r="1.500" fill="#2B2320"/><path d="M10.500 13.600h3L12 15.300z" fill="#E8B97A"/></svg><div style="display: flex; flex-direction: column; gap: 8px"><h1 style="margin: 0; font-size: 26px; font-weight: 600; line-height: 1.25">Chào bạn</h1><p style="margin: 0; font-size: 15px; line-height: 1.55; color: #C6C8CE">Danh sách VPS được mã hóa, chỉ Termipug mở được.</p></div><a href="StartPass.dc.html" class="card" style="display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: 12px; color: #F0EFEC; text-decoration: none"><span style="flex: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E8B97A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 15px; font-weight: 600">Tạo danh sách mới</span><span style="font-size: 13px; color: #B4B6BD; line-height: 1.45">Dùng ngay, không cần tài khoản.</span></span></a><a href="Unlock.dc.html" class="card" style="display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: 12px; color: #F0EFEC; text-decoration: none"><span style="flex: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E8B97A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.5-8.97A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5z"/></svg></span><span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 15px; font-weight: 600">Đăng nhập Google</span><span style="font-size: 13px; color: #B4B6BD; line-height: 1.45">Lấy lại danh sách đã lưu từ máy khác.</span></span></a></div></main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
