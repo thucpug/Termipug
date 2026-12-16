@@ -18,6 +18,7 @@ Các chữ ký dưới đây là hợp đồng giữa các package. Muốn đổ
 | `internal/sshkey` | key của máy, fingerprint, cài key | model |
 | `internal/logs` | lịch sử và nội dung phiên, mã hóa | không |
 | `internal/gdrive` | OAuth, đồng bộ, chia sẻ | model, vault |
+| `internal/conpty` | chạy chương trình trên máy trong pseudo console của Windows, dùng cho WSL | i18n |
 | `app.go` | nối các phần, hàm cho giao diện | tất cả |
 
 Các package trong `internal` không import Wails và không import lẫn nhau ngoài bảng trên.
@@ -206,6 +207,7 @@ CloseSession(sid string) error
 AnswerHostKey(sid string, trust bool) error
 AnswerPassword(sid, password string, save, ok bool) error
 SaveQuickHost(sid, name string) (HostView, error)
+SessionStats(sid string) (VpsStats, error)           // CPU, RAM, ổ đĩa của VPS; ok false = VPS không cho biết, thôi hỏi
 
 PrepareUpload(sid string, paths []string) (UploadPlan, error)  // tìm thư mục shell đang đứng; không ghi gì
 StartUpload(sid string, paths []string, dir string, overwrite bool) (string, error) // trả upload id, chạy nền; mỗi phiên một lượt
@@ -214,6 +216,10 @@ CancelUpload(id string)
 Logs() []LogView
 ReadLog(id string) (string, error)
 ExportLog(id string) error
+Commands(hostID string) ([]CommandView, error)     // lệnh lưu sẵn dùng được cho host: {id, name, text, confirm, scope:"host"|"group"|"all", group, shared, readOnly}
+SaveCommand(in CommandInput) error                 // {id, name, text, confirm, scope, hostId}
+DeleteCommand(id string) error
+WSLDistros() []WSLDistro                         // {id:"wsl:<tên>", name, os}; mở bằng OpenSession như host thường, không lưu vào vault
 CommandHistory() []HistoryEntry                  // {cmd, host}, cũ nhất trước; mã hóa, chỉ trên máy này
 AddCommand(hostID, cmd string)
 ClearHistory() error
@@ -233,8 +239,9 @@ type MachineKey = { exists; path; type; comment; public; sha256; md5; encrypted;
 type KeyView = { id; name; type; public; fingerprint; usedBy: number }
 type KnownHostView = { id; addr; hostName; type; fingerprint; addedAt }
 type LogView = { id; kind; title; target; start; end; ok; result; hasOutput }
-type Settings = { fontFamily; fontSize; termTheme; noSuggest; noHighlight; copyOnSelect; logOutput; logKeepDays; remember; dataPath }
+type Settings = { fontFamily; fontSize; termTheme; noSuggest; noHighlight; noStats; copyOnSelect; logOutput; logKeepDays; remember; dataPath }
 type UploadPlan = { dir; guessed; writable; files; bytes; existing: string[] }   // guessed: không chắc là thư mục của shell
+type VpsStats = { ok; cpu; cores; load1; memUsed; memTotal; swapUsed; swapTotal; disks: {mount; used; total}[] } // byte; cpu là %, -1 khi chưa biết
 type SyncState = { state: "off"|"idle"|"syncing"|"offline"|"error"; email; lastSync; message }
 ```
 
@@ -257,6 +264,15 @@ Sự kiện Go gửi sang giao diện:
 - `expiresAt` là ngày hết hạn thuê VPS, dạng lịch `YYYY-MM-DD` không có giờ hay múi giờ, rỗng = không biết. Gửi lại nguyên host (`toInput`) thì giữ ngày; rỗng là xóa ngày. Không đi vào file chia sẻ, như ghi chú. Giao diện đếm ngày theo ngày của máy (`frontend/src/lib/expiry.ts`): còn ≤ 30 ngày thì thẻ host ghi "còn N ngày", ≤ 7 ngày hoặc quá hạn thì đổi màu cảnh báo và có dòng nhắc trên danh sách.
 - Host nhận từ người khác có id dạng `inbox:<inboxId>:<hostId>`, nhóm có id `inbox:<inboxId>`.
 - `Lock()` cũng quên máy này: lần sau phải nhập mật khẩu chính.
+
+### CPU, RAM, ổ đĩa ở chân terminal
+
+- `app_stats.go`: mỗi lần gọi chạy một lệnh `sh -c '...'` một dòng, chỉ đọc, qua `Session.Exec`, chờ tối đa 5 giây: dòng đầu `/proc/stat` và số dòng `cpuN`, `/proc/meminfo`, `/proc/loadavg`, `df -P -k -l` (busybox không biết `-l` thì chỉ `/`). `LC_ALL=C`. Không có `!` hay xuống dòng trong dấu nháy, để shell đăng nhập là csh hay fish vẫn chạy. `-l` bỏ qua ổ mạng nên NFS chết không làm `df` treo.
+- CPU là chênh lệch với lần gọi trước của cùng kết nối (idle + iowait là rảnh). Số đo trước giữ theo `attempt` (map trong `app_stats.go`, xóa khi `attempt` kết thúc), nên kết nối lại thì bắt đầu từ đầu; số đo cũ hơn 30 giây thì bỏ, `cpu` là -1.
+- RAM đã dùng = `MemTotal - MemAvailable`; kernel cũ không có `MemAvailable` (CentOS 6) thì trừ `MemFree + Buffers + Cached + SReclaimable`. Ổ đĩa: bỏ tmpfs, devtmpfs, overlay, squashfs, efivarfs và các mount dưới `/snap`, `/var/lib/docker`, `/run`, `/dev`, `/sys`, `/proc`; mỗi thiết bị một lần; `total = used + available` để phần trăm khớp với `df`; `/` trước, rồi theo phần trăm giảm dần, tối đa 16.
+- Số từ VPS không được tin: có giới hạn (byte ≤ 2^53, load ≤ 10^6, phần trăm 0–100), không chia cho 0, bỏ NaN và số âm.
+- `ok = false`, không lỗi: không có `/proc` (FreeBSD), không cho chạy lệnh, shell bị khóa hoặc menu thay cho shell, phiên không phải SSH (WSL). Lỗi lẻ (chậm, rớt, trả lời lạ) trả lỗi; ba lần liền thì `ok = false` cho kết nối đó. Gọi lần hai khi lần trước chưa xong thì trả ngay số gần nhất.
+- `frontend/src/components/VpsStats.svelte`: chỉ hỏi cho tab đang xem, ở trạng thái `open`, khi `document.hidden` là false; lần đầu, thêm một lần sau 1 giây để có CPU, rồi 5 giây một lần; mỗi lúc một lượt. Chưa có số thì không hiện gì. Từ 80% màu `--accent`, từ 90% màu `--danger` đậm; CPU phải cao ba lần liền. Ổ hiện `/`, trừ khi ổ khác từ 90%. Cửa sổ hẹp thì ẩn bớt theo thứ hạng (bình thường trước cao, rồi ổ, RAM, CPU) bằng media query, để chân trang giữ số dòng như khi không có số liệu (một dòng từ khoảng 910px). Tắt bằng `noStats` trong Cài đặt > Terminal.
 
 ### Kéo thả file vào terminal
 

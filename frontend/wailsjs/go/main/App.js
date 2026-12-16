@@ -42,12 +42,20 @@ export function CommandHistory() {
   return window['go']['main']['App']['CommandHistory']();
 }
 
+export function Commands(arg1) {
+  return window['go']['main']['App']['Commands'](arg1);
+}
+
 export function CreateMachineKey(arg1, arg2) {
   return window['go']['main']['App']['CreateMachineKey'](arg1, arg2);
 }
 
 export function CreateVault(arg1, arg2) {
   return window['go']['main']['App']['CreateVault'](arg1, arg2);
+}
+
+export function DeleteCommand(arg1) {
+  return window['go']['main']['App']['DeleteCommand'](arg1);
 }
 
 export function DeleteGroup(arg1) {
@@ -182,6 +190,10 @@ export function RevealPassword(arg1) {
   return window['go']['main']['App']['RevealPassword'](arg1);
 }
 
+export function SaveCommand(arg1) {
+  return window['go']['main']['App']['SaveCommand'](arg1);
+}
+
 export function SaveGroup(arg1, arg2) {
   return window['go']['main']['App']['SaveGroup'](arg1, arg2);
 }
@@ -218,6 +230,10 @@ export function SessionResize(arg1, arg2, arg3) {
   return window['go']['main']['App']['SessionResize'](arg1, arg2, arg3);
 }
 
+export function SessionStats(arg1) {
+  return window['go']['main']['App']['SessionStats'](arg1);
+}
+
 export function SetLanguage(arg1) {
   return window['go']['main']['App']['SetLanguage'](arg1);
 }
@@ -252,4 +268,8 @@ export function Unlock(arg1, arg2, arg3) {
 
 export function Unshare(arg1, arg2) {
   return window['go']['main']['App']['Unshare'](arg1, arg2);
+}
+
+export function WSLDistros() {
+  return window['go']['main']['App']['WSLDistros']();
 }

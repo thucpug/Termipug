@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,11 +39,20 @@ type pwAnswer struct {
 	ok   bool
 }
 
+// terminal is what runs in a tab: an SSH session or a local Linux.
+type terminal interface {
+	Write(p []byte) error
+	Resize(cols, rows int) error
+	Ack(n int)
+	Latency() time.Duration
+	Close()
+}
+
 type attempt struct {
 	ls      *liveSession
 	ctx     context.Context
 	cancel  context.CancelFunc
-	sess    *sshx.Session // nil until Dial
+	sess    terminal // nil until the connection starts
 	rec     *logs.Recorder
 	hostKey chan bool
 	pw      chan pwAnswer
@@ -183,7 +193,7 @@ func (a *App) SessionInput(sid, b64 string) error {
 	if err != nil {
 		return err
 	}
-	if s := at.ssh(); s != nil {
+	if s := at.term(); s != nil {
 		return s.Write(p)
 	}
 	return nil
@@ -206,7 +216,7 @@ func (a *App) SessionResize(sid string, cols, rows int) error {
 
 func (a *App) SessionAck(sid string, n int) {
 	if _, at, err := a.session(sid); err == nil {
-		if s := at.ssh(); s != nil {
+		if s := at.term(); s != nil {
 			s.Ack(n)
 		}
 	}
@@ -338,7 +348,11 @@ func (at *attempt) beginLog(r resolved) {
 	if l == nil {
 		return
 	}
-	if rec, err := l.Begin(r.host.Name, r.host.ID, r.host.User+"@"+hostPort(r.host), a.settings().LogOutput); err == nil {
+	target := "WSL"
+	if !strings.HasPrefix(r.host.ID, wslPrefix) {
+		target = r.host.User + "@" + hostPort(r.host)
+	}
+	if rec, err := l.Begin(r.host.Name, r.host.ID, target, a.settings().LogOutput); err == nil {
 		at.rec = rec
 	}
 }
@@ -353,7 +367,7 @@ func (ls *liveSession) close() {
 	}
 }
 
-func (at *attempt) ssh() *sshx.Session {
+func (at *attempt) term() terminal {
 	if at == nil {
 		return nil
 	}
@@ -364,7 +378,7 @@ func (at *attempt) ssh() *sshx.Session {
 
 func (at *attempt) stop() {
 	at.cancel()
-	if s := at.ssh(); s != nil {
+	if s := at.term(); s != nil {
 		s.Close()
 	}
 }
@@ -381,6 +395,10 @@ func (at *attempt) run() {
 		at.beginLog(r)
 	}
 	ls.state(at, sessionState{State: "connecting"})
+	if name, ok := strings.CutPrefix(r.host.ID, wslPrefix); ok {
+		at.startWSL(name)
+		return
+	}
 
 	pass := a.cachedPassphrase()
 	if r.host.Auth == model.AuthMachine && pass == "" {
@@ -550,7 +568,7 @@ func (at *attempt) latency() {
 		case <-time.After(wait):
 		}
 		wait = 30 * time.Second
-		if s := at.ssh(); s != nil {
+		if s := at.term(); s != nil {
 			if d := s.Latency(); d > 0 {
 				at.ls.app.emit("session:latency", sessionLatency{at.ls.id, d.Milliseconds()})
 			}

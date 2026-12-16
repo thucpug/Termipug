@@ -13,6 +13,7 @@ import type {
   SessionStateKind,
   Settings,
   SyncState,
+  WSLDistro,
 } from './types';
 import { fold } from './text';
 
@@ -53,6 +54,8 @@ export class Tab {
   // Not reactive: output waiting for the terminal, and the writer it installs.
   pending: Uint8Array[] = [];
   sink: ((b: Uint8Array) => void) | null = null;
+  /** Types text as if pasted; installed by the terminal. */
+  paste: ((s: string) => void) | null = null;
 
   constructor(init: { hostId: string; title: string; os: string; target: string; quick: boolean }) {
     this.hostId = init.hostId;
@@ -86,6 +89,8 @@ class AppState {
 
   view = $state<View>('hosts');
   /** Suggestions as a list (F2) instead of grey text. */
+  /** Linux systems on this computer. */
+  wsl = $state.raw<WSLDistro[]>([]);
   suggestList = $state(localStorage.getItem('suggestList') === '1');
   panel = $state<Panel>({ kind: 'none' });
   group = $state(''); // '' = all hosts
@@ -185,6 +190,8 @@ export async function enterOpen() {
   void loadMachineKey();
   await Promise.allSettled([list, settings]);
   app.phase = 'open';
+  // Asking WSL takes a moment: not before the list is on screen.
+  setTimeout(() => void api.WSLDistros().then((l) => (app.wsl = l ?? [])).catch(() => {}), 300);
 }
 
 let listInFlight: Promise<void> | null = null;
@@ -423,6 +430,19 @@ export async function openHost(h: HostView, fresh = false) {
     }
   }
   const tab = new Tab({ hostId: h.id, title: h.name, os: h.os, target: targetOf(h), quick: false });
+  app.tabs.push(tab);
+  app.active = tab.key;
+  await dial(tab);
+}
+
+/** Opens a Linux of this computer, or its open tab unless fresh is set. */
+export async function openWsl(d: WSLDistro, fresh = false) {
+  const open = fresh ? undefined : app.tabs.find((x) => x.hostId === d.id);
+  if (open) {
+    app.active = open.key;
+    return;
+  }
+  const tab = new Tab({ hostId: d.id, title: d.name, os: d.os, target: 'WSL', quick: false });
   app.tabs.push(tab);
   app.active = tab.key;
   await dial(tab);

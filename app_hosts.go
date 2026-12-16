@@ -234,6 +234,12 @@ func (a *App) DeleteHost(id string) error {
 			h.Deleted = true
 			h.Touch()
 		}
+		for i := range d.Commands {
+			if c := &d.Commands[i]; !c.Deleted && c.HostID == id {
+				c.Deleted = true
+				c.Touch()
+			}
+		}
 		return nil
 	})
 }
@@ -337,6 +343,12 @@ func (a *App) DeleteGroup(id string) error {
 				h.Touch()
 			}
 		}
+		for i := range d.Commands { // kept, for every host from now on
+			if c := &d.Commands[i]; !c.Deleted && c.GroupID == id {
+				c.GroupID = ""
+				c.Touch()
+			}
+		}
 		return nil
 	})
 }
@@ -351,6 +363,9 @@ type resolved struct {
 }
 
 func (a *App) resolveHost(id string) (resolved, error) {
+	if w, ok := wslHost(id); ok {
+		return w, nil
+	}
 	var r resolved
 	err := a.store.View(func(d *model.Data) error {
 		keys := d.Keys

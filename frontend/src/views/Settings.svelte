@@ -299,6 +299,10 @@
             <input id="s-hl" type="checkbox" checked={!s.noHighlight} onchange={(e) => saveSettings({ noHighlight: !e.currentTarget.checked })} />
             <span>{t('Tô màu địa chỉ IP, lỗi và cảnh báo')}</span>
           </label>
+          <label class="check" for="s-stats">
+            <input id="s-stats" type="checkbox" checked={!s.noStats} onchange={(e) => saveSettings({ noStats: !e.currentTarget.checked })} />
+            <span>{t('Hiện CPU, RAM, ổ đĩa của VPS')}</span>
+          </label>
           <label class="check" for="s-sug">
             <input id="s-sug" type="checkbox" checked={!s.noSuggest} onchange={(e) => saveSettings({ noSuggest: !e.currentTarget.checked })} />
             <span>{t('Gợi ý lệnh khi gõ')}<span class="hint">{t('→ hoặc End điền hết, Ctrl+→ điền từng từ, F2 đổi sang danh sách. Lệnh đã gõ được mã hóa và chỉ lưu trên máy này.')}</span></span>

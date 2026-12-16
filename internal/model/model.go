@@ -65,6 +65,16 @@ type Key struct {
 	Personal    bool   `json:"personal,omitempty"` // the ~/.ssh key of a computer: never shared with others
 }
 
+// Command is a saved command. Without HostID and GroupID it is for every host.
+type Command struct {
+	Meta
+	Name    string `json:"name"`
+	Text    string `json:"text"`
+	Confirm bool   `json:"confirm,omitempty"` // ask before running it
+	GroupID string `json:"groupId,omitempty"`
+	HostID  string `json:"hostId,omitempty"` // also the id of a received or local (WSL) host
+}
+
 // KnownHost is one trusted host key. ID is Addr + " " + Type, so a host may
 // have several trusted key types.
 type KnownHost struct {
@@ -107,6 +117,7 @@ type SharePayload struct {
 	Hosts      []Host      `json:"hosts"`
 	Keys       []Key       `json:"keys"`
 	KnownHosts []KnownHost `json:"knownHosts"`
+	Commands   []Command   `json:"commands,omitempty"`
 	UpdatedAt  int64       `json:"updatedAt"`
 }
 
@@ -117,6 +128,7 @@ type Settings struct {
 	TermTheme    string `json:"termTheme,omitempty"`   // empty = Termipug's own colours
 	NoSuggest    bool   `json:"noSuggest,omitempty"`   // turns command suggestions off
 	NoHighlight  bool   `json:"noHighlight,omitempty"` // leaves addresses and errors uncoloured
+	NoStats      bool   `json:"noStats,omitempty"`     // hides CPU, RAM and disk use of the VPS
 	CopyOnSelect bool   `json:"copyOnSelect"`
 	LogOutput    bool   `json:"logOutput"`
 	LogKeepDays  int    `json:"logKeepDays"`          // 0 = keep forever
@@ -136,6 +148,7 @@ type Data struct {
 	KnownHosts []KnownHost `json:"knownHosts"`
 	Shares     []Share     `json:"shares"`
 	Inboxes    []Inbox     `json:"inboxes"`
+	Commands   []Command   `json:"commands,omitempty"`
 	Settings   Settings    `json:"settings"`
 }
 

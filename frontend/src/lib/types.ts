@@ -43,6 +43,35 @@ export interface HostView {
   sharedBy: string;
 }
 
+export type CommandScope = 'host' | 'group' | 'all';
+
+export interface CommandView {
+  id: string;
+  name: string;
+  text: string;
+  confirm: boolean;
+  scope: CommandScope;
+  group: string;
+  shared: boolean;
+  readOnly: boolean;
+}
+
+export interface CommandInput {
+  id: string;
+  name: string;
+  text: string;
+  confirm: boolean;
+  scope: CommandScope;
+  hostId: string;
+}
+
+/** A Linux on this computer. */
+export interface WSLDistro {
+  id: string;
+  name: string;
+  os: string;
+}
+
 export interface HostInput {
   id: string;
   name: string;
@@ -127,6 +156,8 @@ export interface Settings {
   termTheme: string;
   noSuggest: boolean;
   noHighlight: boolean;
+  /** Hides CPU, RAM and disk use of the VPS in the terminal footer. */
+  noStats: boolean;
   copyOnSelect: boolean;
   logOutput: boolean;
   logKeepDays: number;
@@ -206,6 +237,27 @@ export interface UploadEvent {
   message: string;
 }
 
+/** CPU, memory and disks of a connected VPS. ok false: it cannot tell, stop asking. */
+export interface VpsStats {
+  ok: boolean;
+  /** Percent; -1 until two readings are there. */
+  cpu: number;
+  cores: number;
+  load1: number;
+  memUsed: number;
+  memTotal: number;
+  swapUsed: number;
+  swapTotal: number;
+  /** "/" first, then the fullest. */
+  disks: VpsDisk[];
+}
+
+export interface VpsDisk {
+  mount: string;
+  used: number;
+  total: number;
+}
+
 /** Every method the Go App object exposes to the frontend. */
 export interface GoApp {
   Ready(): Promise<void>;
@@ -250,6 +302,7 @@ export interface GoApp {
   AnswerHostKey(sid: string, trust: boolean): Promise<void>;
   AnswerPassword(sid: string, password: string, save: boolean, ok: boolean): Promise<void>;
   SaveQuickHost(sid: string, name: string): Promise<HostView>;
+  SessionStats(sid: string): Promise<VpsStats>;
 
   PrepareUpload(sid: string, paths: string[]): Promise<UploadPlan>;
   StartUpload(sid: string, paths: string[], dir: string, overwrite: boolean): Promise<string>;
@@ -259,6 +312,10 @@ export interface GoApp {
   ReadLog(id: string): Promise<string>;
   ExportLog(id: string): Promise<void>;
   GetSettings(): Promise<Settings>;
+  Commands(hostId: string): Promise<CommandView[]>;
+  SaveCommand(c: CommandInput): Promise<void>;
+  DeleteCommand(id: string): Promise<void>;
+  WSLDistros(): Promise<WSLDistro[]>;
   CommandHistory(): Promise<HistoryEntry[]>;
   AddCommand(hostId: string, cmd: string): Promise<void>;
   ClearHistory(): Promise<void>;

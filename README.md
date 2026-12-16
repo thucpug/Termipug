@@ -20,7 +20,10 @@ A small, fast SSH manager for Windows. One exe, an encrypted list of your server
 
 - Tabs you can drag, each with its own session; works with vim, htop and tmux
 - Grey command suggestions from what you have typed before, as in PowerShell
+- Saved commands for all servers, one group or one server: click to type, ▶ to run. Those of a shared group are shared too
 - Drop files or folders onto the terminal to upload them into the current directory
+- CPU, RAM and disk use of the VPS in the footer, with a warning color when it runs high or a disk fills up
+- Opens the Linux systems on your own computer (WSL) too, without SSH
 - Reconnects by itself after the network drops, and keeps the output on screen
 - Seven color schemes: Termipug, Dark green, Dracula, One Dark, Nord, Tokyo Night, Catppuccin Mocha
 - IP addresses, errors and warnings stand out; search, font size, copy on select

@@ -72,6 +72,7 @@ type Settings struct {
 	TermTheme    string `json:"termTheme"`
 	NoSuggest    bool   `json:"noSuggest"`
 	NoHighlight  bool   `json:"noHighlight"`
+	NoStats      bool   `json:"noStats"`
 	CopyOnSelect bool   `json:"copyOnSelect"`
 	LogOutput    bool   `json:"logOutput"`
 	LogKeepDays  int    `json:"logKeepDays"`
@@ -81,7 +82,7 @@ type Settings struct {
 
 func (a *App) GetSettings() Settings {
 	s := a.settings()
-	return Settings{FontFamily: s.FontFamily, FontSize: s.FontSize, TermTheme: s.TermTheme, NoSuggest: s.NoSuggest, NoHighlight: s.NoHighlight, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput,
+	return Settings{FontFamily: s.FontFamily, FontSize: s.FontSize, TermTheme: s.TermTheme, NoSuggest: s.NoSuggest, NoHighlight: s.NoHighlight, NoStats: s.NoStats, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput,
 		LogKeepDays: s.LogKeepDays, Remember: a.remembered(), DataPath: a.dataDir + `\vault.tpv`}
 }
 
@@ -91,7 +92,7 @@ func (a *App) SaveSettings(s Settings) error {
 	}
 	err := a.store.Update(func(d *model.Data) error {
 		d.Settings = model.Settings{GroupOrder: d.Settings.GroupOrder, UpdatedAt: time.Now().UnixMilli(), FontFamily: s.FontFamily,
-			FontSize: min(max(s.FontSize, 9), 28), TermTheme: s.TermTheme, NoSuggest: s.NoSuggest, NoHighlight: s.NoHighlight, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput, LogKeepDays: s.LogKeepDays}
+			FontSize: min(max(s.FontSize, 9), 28), TermTheme: s.TermTheme, NoSuggest: s.NoSuggest, NoHighlight: s.NoHighlight, NoStats: s.NoStats, CopyOnSelect: s.CopyOnSelect, LogOutput: s.LogOutput, LogKeepDays: s.LogKeepDays}
 		return nil
 	})
 	if l, lerr := a.openLog(); err == nil && lerr == nil {

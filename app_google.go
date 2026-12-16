@@ -250,6 +250,12 @@ func sharePayload(d *model.Data, groupID, owner string) (model.SharePayload, []B
 			p.KnownHosts = append(p.KnownHosts, k)
 		}
 	}
+	for _, c := range d.Commands {
+		if !c.Deleted && c.GroupID == groupID {
+			c.GroupID = ""
+			p.Commands = append(p.Commands, c)
+		}
+	}
 	return p, blocked
 }
 

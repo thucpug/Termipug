@@ -22,9 +22,13 @@ export function CloseSession(arg1:string):Promise<void>;
 
 export function CommandHistory():Promise<Array<main.HistoryEntry>>;
 
+export function Commands(arg1:string):Promise<Array<main.CommandView>>;
+
 export function CreateMachineKey(arg1:string,arg2:string):Promise<main.MachineKey>;
 
 export function CreateVault(arg1:string,arg2:boolean):Promise<string>;
+
+export function DeleteCommand(arg1:string):Promise<void>;
 
 export function DeleteGroup(arg1:string):Promise<void>;
 
@@ -92,6 +96,8 @@ export function ReorderGroups(arg1:Array<string>):Promise<void>;
 
 export function RevealPassword(arg1:string):Promise<string>;
 
+export function SaveCommand(arg1:main.CommandInput):Promise<void>;
+
 export function SaveGroup(arg1:string,arg2:string):Promise<main.GroupView>;
 
 export function SaveHost(arg1:main.HostInput):Promise<main.HostView>;
@@ -110,6 +116,8 @@ export function SessionInput(arg1:string,arg2:string):Promise<void>;
 
 export function SessionResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
+export function SessionStats(arg1:string):Promise<main.VpsStats>;
+
 export function SetLanguage(arg1:string):Promise<void>;
 
 export function SetRemember(arg1:boolean):Promise<void>;
@@ -127,3 +135,5 @@ export function SyncNow():Promise<void>;
 export function Unlock(arg1:string,arg2:boolean,arg3:boolean):Promise<void>;
 
 export function Unshare(arg1:string,arg2:string):Promise<main.ShareInfo>;
+
+export function WSLDistros():Promise<Array<main.WSLDistro>>;

@@ -1,6 +1,7 @@
 // Sample backend for running the UI in a plain browser (npm run dev). Loaded only when
 // window.go is missing. Example names, example.com emails and 203.0.113.x addresses only.
 // ?screen=<name> opens a given screen or state (see SCENARIOS at the bottom).
+// ?stats=none: no VPS can tell its CPU, RAM and disk use.
 
 import type {
   Backend,
@@ -113,7 +114,7 @@ const logs: (LogView & { text: string })[] = [
 ];
 
 let settings: Settings = {
-  fontFamily: 'Cascadia Mono', fontSize: 15, termTheme: '', noSuggest: false, noHighlight: false, copyOnSelect: true, logOutput: true, logKeepDays: 90, remember: true,
+  fontFamily: 'Cascadia Mono', fontSize: 15, termTheme: '', noSuggest: false, noHighlight: false, noStats: false, copyOnSelect: true, logOutput: true, logKeepDays: 90, remember: true,
   dataPath: '%APPDATA%\\Termipug\\vault.tpv',
 };
 
@@ -361,6 +362,18 @@ const app: GoApp = {
     return 'matkhaumau';
   },
   ReorderGroups: async () => {},
+  Commands: async () => [
+    { id: 'c1', name: 'Restart game', text: 'cd /root/mu && docker compose restart game-server', confirm: true, scope: 'group', group: 'Game', shared: true, readOnly: false },
+    { id: 'c2', name: 'Xem log game', text: 'docker compose logs -f --tail 100 game-server', confirm: false, scope: 'group', group: 'Game', shared: true, readOnly: false },
+    { id: 'c3', name: 'Ai đang dò mật khẩu', text: 'lastb | head -20', confirm: false, scope: 'all', group: '', shared: false, readOnly: false },
+    { id: 'c4', name: 'Ổ đĩa đầy vì đâu', text: 'du -xh / 2>/dev/null | sort -h | tail -20', confirm: false, scope: 'all', group: '', shared: false, readOnly: false },
+  ],
+  SaveCommand: async () => {},
+  DeleteCommand: async () => {},
+  WSLDistros: async () => [
+    { id: 'wsl:Ubuntu-22.04', name: 'Ubuntu-22.04', os: 'ubuntu' },
+    { id: 'wsl:AlmaLinux-9', name: 'AlmaLinux-9', os: 'almalinux' },
+  ],
   CommandHistory: async () => [{ cmd: 'docker compose logs -f backup', host: '' }],
   AddCommand: async () => {},
   ClearHistory: async () => {},
@@ -468,6 +481,12 @@ const app: GoApp = {
     }
     st({ sid, state: 'connecting', message: 'Đang đăng nhập' });
     setTimeout(() => openShell(s), 400);
+  },
+  SessionStats: async (sid) => {
+    await wait(60);
+    const s = sims.get(sid);
+    if (!s || s.stage !== 'open' || params.get('stats') === 'none') return { ok: false, cpu: -1, cores: 0, load1: 0, memUsed: 0, memTotal: 0, swapUsed: 0, swapTotal: 0, disks: [] };
+    return simStats(s);
   },
   SaveQuickHost: async (sid, name) => {
     const s = sims.get(sid);
@@ -580,6 +599,31 @@ function info(gid: string): ShareInfo {
 
 const baseName = (p: string) => p.slice(p.lastIndexOf('\\') + 1);
 const cancelled = new Set<string>();
+
+// Numbers that move a little. Game 01 has a full /backup, CDN Singapore a busy CPU.
+const statsCalls = new Map<string, number>();
+function simStats(s: Sim) {
+  const n = (statsCalls.get(s.sid) ?? 0) + 1;
+  statsCalls.set(s.sid, n);
+  const GB = 1024 ** 3;
+  const wave = (base: number, amp: number) => base + amp * Math.sin(Date.now() / 7000) + (Math.random() - 0.5) * amp;
+  const p = s.host.name === 'Game 01'
+    ? { cpu: wave(14, 6), cores: 4, mem: 8 * GB, memPct: wave(46, 2), swap: 2 * GB, swapUsed: 0.25 * GB, disks: [{ mount: '/', used: 30 * GB, total: 78.6 * GB }, { mount: '/backup', used: 19.6 * GB, total: 19.6 * GB }, { mount: '/boot/efi', used: 0.006 * GB, total: 0.1 * GB }] }
+    : s.host.name === 'CDN Singapore'
+      ? { cpu: wave(87, 3), cores: 2, mem: 2 * GB, memPct: wave(71, 1), swap: 0, swapUsed: 0, disks: [{ mount: '/', used: 20.6 * GB, total: 39.4 * GB }] }
+      : { cpu: wave(6, 3), cores: 1, mem: 1 * GB, memPct: wave(35, 1), swap: 0, swapUsed: 0, disks: [{ mount: '/', used: 5.2 * GB, total: 24.5 * GB }] };
+  return {
+    ok: true,
+    cpu: n === 1 ? -1 : Math.round(Math.min(Math.max(p.cpu, 0), 100) * 10) / 10,
+    cores: p.cores,
+    load1: Math.round((p.cpu / 100) * p.cores * 100) / 100,
+    memUsed: Math.round((p.mem * p.memPct) / 100),
+    memTotal: p.mem,
+    swapUsed: p.swapUsed,
+    swapTotal: p.swap,
+    disks: p.disks.map((d) => ({ mount: d.mount, used: Math.round(d.used), total: Math.round(d.total) })),
+  };
+}
 
 async function simUpload(id: string, sid: string, names: string[]) {
   const size = 24_500_000;

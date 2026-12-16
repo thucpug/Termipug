@@ -697,3 +697,167 @@ func TestLanguage(t *testing.T) {
 		t.Fatal("a computer used before there was a choice stays Vietnamese")
 	}
 }
+
+func TestWSLList(t *testing.T) {
+	utf := func(s string) []byte {
+		var b []byte
+		for _, r := range s {
+			b = append(b, byte(r), byte(r>>8))
+		}
+		return b
+	}
+	want := []WSLDistro{{"wsl:Ubuntu-22.04", "Ubuntu-22.04", "ubuntu"}, {"wsl:AlmaLinux-9", "AlmaLinux-9", "almalinux"}, {"wsl:Viec Rieng", "Viec Rieng", "linux"}}
+	text := "Ubuntu-22.04\r\nAlmaLinux-9\r\ndocker-desktop\r\ndocker-desktop-data\r\nViec Rieng\r\n\r\n"
+	for _, in := range [][]byte{utf(text), utf("\uFEFF" + text), []byte(strings.ReplaceAll(text, "\r", ""))} {
+		if got := parseWSLList(in); !slices.Equal(got, want) {
+			t.Errorf("got %+v", got)
+		}
+	}
+	if got := parseWSLList(nil); len(got) != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// TestWSLSession opens the first Linux on this computer, when there is one, and
+// only reads from it.
+func TestWSLSession(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a virtual machine")
+	}
+	a, r := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	list := a.WSLDistros()
+	if len(list) == 0 {
+		t.Skip("no WSL here")
+	}
+	sid, err := a.OpenSession(list[0].ID, 100, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, n := r.waitState(t, 0, "open")
+	if err := a.SessionInput(sid, base64.StdEncoding.EncodeToString([]byte("echo wsl-$((40+2)); stty size; exit\r"))); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) { // a cold start is slow
+		r.mu.Lock()
+		out := r.out.String()
+		r.mu.Unlock()
+		if strings.Contains(out, "wsl-42") && strings.Contains(out, "30 100") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("output: %q", out)
+		}
+	}
+	r.waitState(t, n, "closed")
+	if _, err := a.PrepareUpload(sid, []string{"x"}); err == nil {
+		t.Fatal("uploads are for servers")
+	}
+	logs, err := a.Logs()
+	if err != nil || len(logs) == 0 || logs[0].Target != "WSL" || !logs[0].OK {
+		t.Fatalf("log: %+v %v", logs, err)
+	}
+
+	// A name that does not exist says so instead of closing without a word.
+	if _, err := a.OpenSession("wsl:khong-co", 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := r.waitState(t, n+1, "lost"); st.Message == "" || st.Retry {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestSavedCommands(t *testing.T) {
+	a, _ := testApp(t, t.TempDir())
+	if _, err := a.CreateVault(testMaster, false); err != nil {
+		t.Fatal(err)
+	}
+	g, err := a.SaveGroup("", "Game")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := func(name, group string) string {
+		h, err := a.SaveHost(HostInput{Name: name, Addr: "203.0.113.5", User: "root", Auth: model.AuthPassword, Password: pw("p"), GroupID: group})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.ID
+	}
+	in, out := host("trong", g.ID), host("ngoai", "")
+	save := func(c CommandInput) {
+		t.Helper()
+		if err := a.SaveCommand(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(CommandInput{Name: "Dia", Text: "df -h\r\n", Scope: "all"})
+	save(CommandInput{Name: "Restart", Text: "cd /root/mu &&\n docker restart game\x1b[A\x03", Scope: "group", HostID: in, Confirm: true})
+	save(CommandInput{Text: "chi may nay", Scope: "host", HostID: in})
+	names := func(id string) string {
+		t.Helper()
+		l, err := a.Commands(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n []string
+		for _, c := range l {
+			n = append(n, c.Scope+":"+c.Name)
+		}
+		return strings.Join(n, " ")
+	}
+	if got := names(in); got != "host:chi may nay group:Restart all:Dia" {
+		t.Fatal(got)
+	}
+	if names(out) != "all:Dia" || names("") != "all:Dia" || names("wsl:Ubuntu") != "all:Dia" {
+		t.Fatal(names(out), names(""))
+	}
+	l, _ := a.Commands(in)
+	if l[1].Text != "cd /root/mu &&\n docker restart game[A" || !l[1].Confirm || l[2].Text != "df -h" {
+		t.Fatalf("texts: %+v", l)
+	}
+	for _, bad := range []CommandInput{{Text: " \n", Scope: "all"}, {Text: "x", Scope: "group", HostID: out}, {Text: "x", Scope: "host"}, {Text: "x", Scope: "?"}, {Text: strings.Repeat("x", 5000), Scope: "all"}, {ID: "inbox:a:b", Text: "x", Scope: "all"}} {
+		if a.SaveCommand(bad) == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+
+	// Only the commands of the group are shared, and the receiver cannot edit them.
+	var p model.SharePayload
+	_ = a.store.View(func(d *model.Data) error { p, _ = sharePayload(d, g.ID, "toi@example.com"); return nil })
+	if len(p.Commands) != 1 || p.Commands[0].Name != "Restart" || p.Commands[0].GroupID != "" {
+		t.Fatalf("shared: %+v", p.Commands)
+	}
+	if err := a.store.Update(func(d *model.Data) error {
+		d.Inboxes = append(d.Inboxes, model.Inbox{Meta: model.Meta{ID: "f1", UpdatedAt: 1}, FileID: "f1", Payload: p})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := a.Commands("inbox:f1:" + in)
+	if len(got) != 2 || !got[0].ReadOnly || got[0].Name != "Restart" || got[1].Name != "Dia" {
+		t.Fatalf("received: %+v", got)
+	}
+	if a.SaveCommand(CommandInput{ID: got[0].ID, Text: "x", Scope: "all"}) == nil || a.DeleteCommand(got[0].ID) == nil {
+		t.Fatal("a received command was changed")
+	}
+
+	// Deleting the group keeps its commands; deleting the host drops its own.
+	if err := a.DeleteGroup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(out); got != "all:Dia all:Restart" {
+		t.Fatal(got)
+	}
+	if err := a.DeleteHost(in); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(in); got != "all:Dia all:Restart" {
+		t.Fatal(got)
+	}
+	l, _ = a.Commands("")
+	if err := a.DeleteCommand(l[0].ID); err != nil || names("") != "all:Restart" {
+		t.Fatal(err, names(""))
+	}
+}

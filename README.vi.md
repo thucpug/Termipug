@@ -20,7 +20,10 @@ App quản lý SSH cho Windows, nhỏ và nhanh. Một file exe, danh sách máy
 
 - Nhiều tab, kéo đổi chỗ được, mỗi tab một phiên riêng; chạy tốt vim, htop, tmux
 - Gợi ý lệnh bằng chữ mờ từ những lệnh bạn đã gõ, giống PowerShell
+- Lệnh lưu sẵn cho mọi VPS, một nhóm hoặc một VPS: bấm để điền, bấm ▶ để chạy. Lệnh của nhóm đang chia sẻ thì người nhận cũng dùng được
 - Thả file hoặc thư mục vào terminal để tải lên thư mục đang đứng
+- CPU, RAM, ổ đĩa của VPS ở chân terminal, đổi màu khi tải cao hoặc ổ sắp đầy
+- Mở luôn các bản Linux trên máy bạn (WSL), không cần SSH
 - Tự kết nối lại khi rớt mạng, nội dung trên màn hình vẫn còn
 - Bảy tone màu: Termipug, Xanh lá tối, Dracula, One Dark, Nord, Tokyo Night, Catppuccin Mocha
 - Tô nổi địa chỉ IP, lỗi và cảnh báo; tìm trong màn hình, đổi cỡ chữ, bôi đen là copy

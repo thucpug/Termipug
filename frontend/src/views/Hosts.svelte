@@ -26,6 +26,7 @@
     openHost,
     openPanel,
     openQuick,
+    openWsl,
     toInput,
     toast,
   } from '../lib/state.svelte';
@@ -53,6 +54,10 @@
   const editingId = $derived(app.panel.kind === 'edit' ? app.panel.id : '');
   const blank = $derived(app.listLoaded && app.hosts.length === 0 && app.groups.length === 0);
   const loose = $derived(app.hosts.filter((h) => !h.groupId).length);
+  // WSL has no group and no edit panel: only in the full list, after the hosts.
+  const locals = $derived(
+    app.group || panelOpen ? [] : app.wsl.filter((d) => !app.query.trim() || `wsl ${d.name}`.toLowerCase().includes(app.query.trim().toLowerCase())),
+  );
   const ownGroups = $derived(app.groups.filter((g) => !g.readOnly));
 
   // Renewal: the local date, checked every few minutes so the counts move on at midnight.
@@ -86,7 +91,8 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       if (quick) void openQuick(app.query.trim());
-      else if (shown.length === 1) void openHost(shown[0]);
+      else if (shown.length === 1 && !locals.length) void openHost(shown[0]);
+      else if (!shown.length && locals.length === 1) void openWsl(locals[0]);
     } else if (e.key === 'Escape' && app.query) {
       e.stopPropagation();
       app.query = '';
@@ -359,7 +365,26 @@
         {/each}
       </div>
 
-      {#if shown.length === 0 && app.listLoaded}
+      {#if locals.length}
+        <section class="local" aria-labelledby="wsl-title">
+          <h2 id="wsl-title">{t('Linux trên máy này (WSL)')}</h2>
+          <div class="grid">
+            {#each locals as d (d.id)}
+              <button class="card host wsl" type="button" onclick={() => openWsl(d)} title={t('Mở {0}', d.name)}>
+                <DistroLogo os={d.os} />
+                <span class="txt">
+                  <span class="name">{d.name}</span>
+                  <span class="note" class:open={openIds.has(d.id)}>
+                    {#if openIds.has(d.id)}<span class="dot"></span>{t('Đang mở')}{:else}{t('Không cần SSH')}{/if}
+                  </span>
+                </span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if shown.length === 0 && !locals.length && app.listLoaded}
         <div class="empty">
           {#if quick}
             <strong>{t('Kết nối nhanh tới {0}', app.query.trim())}</strong>
@@ -449,6 +474,9 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
   .grid.compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
   .cell { position: relative; min-width: 0; }
+  .local { display: flex; flex-direction: column; gap: 10px; }
+  .local h2 { font-size: 13px; font-weight: 600; color: var(--text-3); }
+  .host.wsl { padding: 11px 14px; }
   .host {
     width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 48px 14px 14px; border-radius: var(--r-card);
     color: var(--text); text-align: left;

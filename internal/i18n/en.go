@@ -3,6 +3,18 @@ package i18n
 // en maps the Vietnamese texts in the code to English. Keep it sorted by the
 // file the text comes from.
 var en = map[string]string{
+	// app_commands.go
+	"Lệnh này do người khác chia sẻ nên không sửa được.": "This command was shared by somebody else, so you cannot edit it.",
+	"Hãy nhập lệnh.": "Enter the command.",
+	"Lệnh quá dài. Hãy đưa nó vào một file script trên VPS.": "The command is too long. Put it in a script file on the VPS.",
+	"Lệnh này không còn nữa, có thể đã bị xóa ở máy khác.":   "This command no longer exists. It may have been deleted on another computer.",
+	"Hãy lưu host này trước, rồi lưu lệnh cho riêng nó.":     "Save this host first, then save a command just for it.",
+	"Host này không thuộc nhóm nào của bạn.":                 "This host is not in any of your groups.",
+
+	// app_wsl.go
+	"WSL không mở được bản Linux này. Hãy thử mở nó từ menu Start để xem lỗi.": "WSL could not open this Linux. Try opening it from the Start menu to see the error.",
+	"Máy này chưa cài WSL.": "WSL is not installed on this computer.",
+
 	// app.go
 	"Mật khẩu chính cần ít nhất 8 ký tự.":         "The master password needs at least 8 characters.",
 	"Nhớ trên máy này":                            "Remember on this computer",

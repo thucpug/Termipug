@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { LineTracker } from '../lib/lineTracker';
   import { nextWord, suggest } from '../lib/suggest';
+  import Commands from '../components/Commands.svelte';
   import ThemePicker from '../components/ThemePicker.svelte';
   import { themeOf } from '../lib/themes';
   import { onMount, tick } from 'svelte';
@@ -8,6 +9,7 @@
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import UploadDrop from '../components/UploadDrop.svelte';
+  import VpsStats from '../components/VpsStats.svelte';
   import { api, binaryToB64, copyText, errText, readClipboard, textToB64 } from '../lib/api';
   import { t } from '../lib/i18n.svelte';
   import { app, closeTab, commandHistory, loadList, openPanel, rememberCommand, retry, setSuggestList, stopRetry, toast, type Tab } from '../lib/state.svelte';
@@ -65,6 +67,10 @@
         });
         view.highlight(!app.settings?.noHighlight);
         tracker = view.track({ onChange: onLine, onCommand, latency: () => tab.latency || 50 });
+        tab.paste = (s) => {
+          view?.paste(s);
+          view?.focus();
+        };
         tab.sink = (b) => view?.write(b, () => ack(b.length));
         for (const b of tab.pending) tab.sink(b);
         tab.pending = [];
@@ -181,7 +187,10 @@
     hints = box ? { line, cmds, box } : null;
   }
 
+  let lastCmd = $state('');
+
   function onCommand(cmd: string) {
+    lastCmd = cmd;
     if (suggesting) rememberCommand(tab.hostId, cmd);
   }
 
@@ -218,19 +227,40 @@
     return false;
   }
 
+  // ---------- saved commands ----------
+  let cmdsOpen = $state(false);
+  let cmdsEl = $state<HTMLDivElement>();
+
+  function typeCommand(text: string, run: boolean) {
+    cmdsOpen = false;
+    if (!view?.atShell()) return toast(() => t('Hãy thoát chương trình đang mở toàn màn hình rồi chạy lệnh.'));
+    if (tracker?.line) {
+      tracker.input('\x15'); // Ctrl+U: the half-typed line must not mix with the command
+      send(textToB64('\x15'));
+    }
+    view.paste(text);
+    if (run) {
+      tracker?.input('\r');
+      send(textToB64('\r'));
+    }
+    view.focus();
+  }
+
   // ---------- colour scheme popover ----------
   let picking = $state(false);
   let pickEl = $state<HTMLDivElement>();
 
   function pickOutside(e: PointerEvent) {
     if (picking && !pickEl?.contains(e.target as Node)) picking = false;
+    // Its dialogs are outside of it in the page, but part of it.
+    if (cmdsOpen && !cmdsEl?.contains(e.target as Node) && !document.querySelector('dialog[open]')) cmdsOpen = false;
   }
 
   function pickKey(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !picking) return;
+    if (e.key !== 'Escape' || !(picking || cmdsOpen) || document.querySelector('dialog[open]')) return;
     e.preventDefault();
     e.stopPropagation();
-    picking = false;
+    picking = cmdsOpen = false;
     view?.focus();
   }
 
@@ -603,6 +633,7 @@
       <span class="mono tgt">{tab.target}</span>
       {#if tab.state === 'open'}
         {#if tab.latency}<span class="num">{tab.latency} ms</span>{/if}
+        <VpsStats {tab} />
         {#if app.settings?.logOutput}<span>{t('Đang ghi log')}</span>{/if}
       {/if}
     </div>
@@ -611,6 +642,16 @@
         {#if tab.quick && !saving}
           <button class="ghost fb" type="button" onclick={() => { saving = true; quickName = ''; quickErr = ''; }}>{t('Lưu host')}</button>
         {/if}
+        <div class="pickwrap" bind:this={cmdsEl}>
+          <button class="ghost fb" type="button" aria-expanded={cmdsOpen} onclick={() => (cmdsOpen = !cmdsOpen)}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 14l4 3-4 3z" /></svg>{t('Lệnh')}
+          </button>
+          {#if cmdsOpen}
+            <div class="pickbox cmdbox" role="dialog" aria-label={t('Lệnh lưu sẵn')} tabindex="-1">
+              <Commands hostId={tab.hostId} title={tab.title} last={lastCmd} onfill={(x) => typeCommand(x, false)} onrun={(x) => typeCommand(x, true)} onclose={() => (cmdsOpen = false)} />
+            </div>
+          {/if}
+        </div>
         <button class="ghost fb" type="button" onclick={openSearch} title="Ctrl+F"><Icon name="search" size={15} />{t('Tìm')}</button>
         <div class="pickwrap" bind:this={pickEl}>
           <button class="ghost fb" type="button" aria-expanded={picking} onclick={() => (picking = !picking)}>
@@ -703,6 +744,7 @@
   .sug b { color: var(--text); font-weight: 600; }
   .sug:hover, .sug.on { background: var(--bg-ghost-hover); color: var(--text); }
   .sughint { padding: 6px 10px 3px; font-size: 12px; color: var(--text-4); }
+  .cmdbox { right: -120px; padding: 12px 8px 10px; }
   .fa { width: 36px; height: 34px; padding: 0; font-weight: 600; }
   .size { min-width: 22px; text-align: center; }
 </style>

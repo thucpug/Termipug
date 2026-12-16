@@ -5,6 +5,7 @@
   import { app, toast, type Tab } from '../lib/state.svelte';
   import { fmtBytes } from '../lib/text';
   import type { UploadEvent, UploadPlan } from '../lib/types';
+  import { shellQuote, toWslPath } from '../lib/wsl';
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
 
@@ -35,6 +36,7 @@
 
   async function dropped(paths: string[]) {
     if (tab.state !== 'open') return toast(() => t('{0} chưa kết nối nên chưa tải lên được.', tab.title));
+    if (tab.hostId.startsWith('wsl:')) return tab.paste?.(paths.map((p) => shellQuote(toWslPath(p))).join(' ') + ' '); // it can read them where they are
     if (checking || running || ask) return toast(() => t('Đang tải lên. Đợi xong rồi thả tiếp.'));
     checking = true;
     error = '';
@@ -89,7 +91,7 @@
 </script>
 
 {#if drag.over === tab.key}
-  <div class="veil" aria-hidden="true"><span>{tab.state === 'open' ? t('Thả để tải lên VPS') : t('VPS chưa kết nối, chưa tải lên được')}</span></div>
+  <div class="veil" aria-hidden="true"><span>{tab.state === 'open' ? tab.hostId.startsWith('wsl:') ? t('Thả để điền đường dẫn') : t('Thả để tải lên VPS') : t('VPS chưa kết nối, chưa tải lên được')}</span></div>
 {/if}
 
 {#if error || up?.state === 'error'}

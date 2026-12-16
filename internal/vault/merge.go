@@ -29,6 +29,7 @@ func Merge(a, b model.Data) model.Data {
 		KnownHosts: mergeRecords(knownHosts, a.KnownHosts, b.KnownHosts),
 		Shares:     mergeRecords(shares, a.Shares, b.Shares),
 		Inboxes:    mergeRecords(inboxes, a.Inboxes, b.Inboxes),
+		Commands:   mergeRecords(commands, a.Commands, b.Commands),
 		Settings:   mergeSettings(a.Settings, b.Settings),
 	})
 }
@@ -66,6 +67,10 @@ var (
 	inboxes = kind[model.Inbox]{
 		func(r *model.Inbox) *model.Meta { return &r.Meta },
 		func(r *model.Inbox) { r.Key, r.Payload = nil, model.SharePayload{} },
+	}
+	commands = kind[model.Command]{
+		func(r *model.Command) *model.Meta { return &r.Meta },
+		func(r *model.Command) { r.Text = "" }, // commands may hold passwords
 	}
 )
 
@@ -117,6 +122,7 @@ func dropExpired(d *model.Data, now time.Time) {
 	d.KnownHosts = withoutExpired(knownHosts, d.KnownHosts, limit)
 	d.Shares = withoutExpired(shares, d.Shares, limit)
 	d.Inboxes = withoutExpired(inboxes, d.Inboxes, limit)
+	d.Commands = withoutExpired(commands, d.Commands, limit)
 }
 
 func withoutExpired[T any](k kind[T], list []T, limit int64) []T {
@@ -137,7 +143,8 @@ func finishEdit(old, d *model.Data, now time.Time) bool {
 		finishRecords(keys, old.Keys, d.Keys, ms) &&
 		finishRecords(knownHosts, old.KnownHosts, d.KnownHosts, ms) &&
 		finishRecords(shares, old.Shares, d.Shares, ms) &&
-		finishRecords(inboxes, old.Inboxes, d.Inboxes, ms)
+		finishRecords(inboxes, old.Inboxes, d.Inboxes, ms) &&
+		finishRecords(commands, old.Commands, d.Commands, ms)
 	if d.Settings != old.Settings && d.Settings.UpdatedAt <= old.Settings.UpdatedAt {
 		d.Settings.UpdatedAt = max(ms, old.Settings.UpdatedAt+1)
 	}
@@ -191,7 +198,9 @@ func cloneData(d *model.Data) *model.Data {
 		in.Key = bytes.Clone(in.Key)
 		p := &in.Payload
 		p.Hosts, p.Keys, p.KnownHosts = slices.Clone(p.Hosts), slices.Clone(p.Keys), slices.Clone(p.KnownHosts)
+		p.Commands = slices.Clone(p.Commands)
 	}
+	c.Commands = slices.Clone(d.Commands)
 	return &c
 }
 

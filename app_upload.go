@@ -187,7 +187,11 @@ func (a *App) connectedSession(sid string) (*liveSession, *attempt, *sshx.Sessio
 	if at == nil || at.sess == nil || at.started == 0 || at.ctx.Err() != nil {
 		return nil, nil, nil, errNotConnected
 	}
-	return ls, at, at.sess, nil
+	s, ok := at.sess.(*sshx.Session)
+	if !ok { // a local Linux, which sees the files of Windows anyway
+		return nil, nil, nil, errNotConnected
+	}
+	return ls, at, s, nil
 }
 
 // reportUpload sends the progress ten times a second until the returned

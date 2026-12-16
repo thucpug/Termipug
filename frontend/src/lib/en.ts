@@ -286,6 +286,7 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   '1 năm': '1 year',
   'Không xóa': 'Never',
   'Đã xóa lịch sử lệnh trên máy này.': 'Command history cleared on this computer.',
+  'Hiện CPU, RAM, ổ đĩa của VPS': 'Show CPU, RAM and disk use of the VPS',
   'Trên Google Drive của {0} đã có một danh sách khác, có thể tạo từ máy khác. Nhập mật khẩu chính của danh sách đó: máy này sẽ chuyển sang dùng nó, các host đang có ở đây được gộp vào. Từ đó mở app bằng mật khẩu của danh sách trên Drive.':
     "The Google Drive of {0} already has a different list, maybe made on another computer. Enter that list's master password: this computer switches to it and merges the hosts it has here. From then on, you open the app with the password of the list on Drive.",
   'Mật khẩu chính của danh sách trên Drive': 'Master password of the list on Drive',
@@ -445,6 +446,15 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Tải lên': 'Upload',
   '{0} byte': (n) => plural(n, '1 byte', `${n} bytes`),
 
+  // VpsStats.svelte
+  'Tải trung bình 1 phút: {0}': 'Load average (1 min): {0}',
+  '{0} nhân CPU': (n) => plural(n, '1 CPU core', `${n} CPU cores`),
+  'RAM đã dùng {0} / {1}': 'RAM used: {0} of {1}',
+  'Swap đã dùng {0} / {1}': 'Swap used: {0} of {1}',
+  'Không có swap': 'No swap',
+  'Ổ đĩa': 'Disk',
+  'Ổ {0}': 'Disk {0}',
+
   // TerminalTab.svelte
   'Nhập mật khẩu.': 'Enter the password.',
   'Đã kết nối {0}': 'Connected for {0}',
@@ -505,6 +515,41 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'Cỡ chữ {0}': 'Font size {0}',
   'Tăng cỡ chữ': 'Larger text',
   'Ngắt kết nối': 'Disconnect',
+
+  // Saved commands
+  'Lệnh': 'Commands',
+  'Lệnh lưu sẵn': 'Saved commands',
+  'Lưu lệnh': 'Save command',
+  'Sửa lệnh': 'Edit command',
+  'Xóa lệnh': 'Delete command',
+  'Xóa lệnh {0}?': 'Delete command {0}?',
+  'Sửa hoặc xóa lệnh {0}': 'Edit or delete command {0}',
+  'Tìm lệnh': 'Search commands',
+  'Hãy nhập lệnh.': 'Enter the command.',
+  'Ví dụ: Restart game': 'Example: Restart game',
+  'Điền sẵn lệnh bạn vừa chạy.': 'Filled in with the command you just ran.',
+  'Dùng cho': 'Use for',
+  'Mọi VPS': 'All VPS',
+  'Chỉ VPS này': 'This VPS only',
+  'Nhóm này đang chia sẻ nên người nhận cũng dùng được lệnh.': 'This group is shared, so its recipients can use the command too.',
+  'Hỏi trước khi chạy': 'Ask before running',
+  'hỏi trước khi chạy': 'asks before running',
+  'Nên bật với lệnh restart, xóa hoặc cập nhật.': 'A good idea for commands that restart, delete or update.',
+  'được chia sẻ cho bạn': 'shared with you',
+  'người nhận chia sẻ cũng thấy': 'recipients see these too',
+  'Chạy': 'Run',
+  'Chạy {0}': 'Run {0}',
+  'Chạy {0} trên {1}?': 'Run {0} on {1}?',
+  'Không có lệnh nào khớp.': 'No matching commands.',
+  'Chưa có lệnh nào. Chạy một lệnh hay dùng rồi bấm Lưu lệnh.': 'No commands yet. Run one you use often, then choose Save command.',
+  'Bấm tên để điền vào dòng lệnh, bấm ▶ để chạy luôn.': 'Click a name to type the command, or ▶ to run it.',
+  'Hãy thoát chương trình đang mở toàn màn hình rồi chạy lệnh.': 'Leave the full-screen program first, then run the command.',
+
+  // WSL
+  'Linux trên máy này (WSL)': 'Linux on this computer (WSL)',
+  'Mở {0}': 'Open {0}',
+  'Không cần SSH': 'No SSH needed',
+  'Thả để điền đường dẫn': 'Drop to insert the path',
 };
 
 export default en;

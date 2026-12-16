@@ -37,6 +37,54 @@ export namespace main {
 	        this.name = source["name"];
 	    }
 	}
+	export class CommandInput {
+	    id: string;
+	    name: string;
+	    text: string;
+	    confirm: boolean;
+	    scope: string;
+	    hostId: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CommandInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.text = source["text"];
+	        this.confirm = source["confirm"];
+	        this.scope = source["scope"];
+	        this.hostId = source["hostId"];
+	    }
+	}
+	export class CommandView {
+	    id: string;
+	    name: string;
+	    text: string;
+	    confirm: boolean;
+	    scope: string;
+	    group: string;
+	    shared: boolean;
+	    readOnly: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CommandView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.text = source["text"];
+	        this.confirm = source["confirm"];
+	        this.scope = source["scope"];
+	        this.group = source["group"];
+	        this.shared = source["shared"];
+	        this.readOnly = source["readOnly"];
+	    }
+	}
 	export class GroupView {
 	    id: string;
 	    name: string;
@@ -324,6 +372,7 @@ export namespace main {
 	    termTheme: string;
 	    noSuggest: boolean;
 	    noHighlight: boolean;
+	    noStats: boolean;
 	    copyOnSelect: boolean;
 	    logOutput: boolean;
 	    logKeepDays: number;
@@ -341,6 +390,7 @@ export namespace main {
 	        this.termTheme = source["termTheme"];
 	        this.noSuggest = source["noSuggest"];
 	        this.noHighlight = source["noHighlight"];
+	        this.noStats = source["noStats"];
 	        this.copyOnSelect = source["copyOnSelect"];
 	        this.logOutput = source["logOutput"];
 	        this.logKeepDays = source["logKeepDays"];
@@ -444,6 +494,84 @@ export namespace main {
 	        this.files = source["files"];
 	        this.bytes = source["bytes"];
 	        this.existing = source["existing"];
+	    }
+	}
+	export class VpsDisk {
+	    mount: string;
+	    used: number;
+	    total: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VpsDisk(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mount = source["mount"];
+	        this.used = source["used"];
+	        this.total = source["total"];
+	    }
+	}
+	export class VpsStats {
+	    ok: boolean;
+	    cpu: number;
+	    cores: number;
+	    load1: number;
+	    memUsed: number;
+	    memTotal: number;
+	    swapUsed: number;
+	    swapTotal: number;
+	    disks: VpsDisk[];
+	
+	    static createFrom(source: any = {}) {
+	        return new VpsStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.cpu = source["cpu"];
+	        this.cores = source["cores"];
+	        this.load1 = source["load1"];
+	        this.memUsed = source["memUsed"];
+	        this.memTotal = source["memTotal"];
+	        this.swapUsed = source["swapUsed"];
+	        this.swapTotal = source["swapTotal"];
+	        this.disks = this.convertValues(source["disks"], VpsDisk);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class WSLDistro {
+	    id: string;
+	    name: string;
+	    os: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WSLDistro(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.os = source["os"];
 	    }
 	}
 
