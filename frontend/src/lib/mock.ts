@@ -336,7 +336,7 @@ const files: Record<string, string | null> = {
 
 const app: GoApp = {
   Ready: async () => {},
-  Status: async () => ({ state: vaultState, sync, version: '1.0.0-mock', lang: new URLSearchParams(location.search).get('lang') ?? 'vi' }),
+  Status: async () => ({ state: vaultState, sync, version: '1.1.0-mock', lang: new URLSearchParams(location.search).get('lang') ?? 'vi' }),
   SetLanguage: async () => {},
   CreateVault: async (pw) => {
     await wait(400);
