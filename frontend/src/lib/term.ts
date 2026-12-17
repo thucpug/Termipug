@@ -30,7 +30,8 @@ export interface TermOptions {
   theme: TermTheme;
   fontFamily: string;
   fontSize: number;
-  onData(s: string): void;
+  /** typed: by the user, not an answer of the terminal to the program in it. */
+  onData(s: string, typed: boolean): void;
   onBinary(s: string): void;
   onResize(cols: number, rows: number): void;
   /** Return true when the app handled the key; xterm then ignores it. */
@@ -44,6 +45,8 @@ export class TermView {
   private searcher = new SearchAddon();
   private subs: { dispose(): void }[] = [];
   private marks: Highlighter;
+  private tells = false; // xterm says what is user input
+  private typed = true;
 
   constructor(el: HTMLElement, o: TermOptions) {
     this.term = new Terminal({
@@ -62,6 +65,13 @@ export class TermView {
     this.term.open(el);
     this.marks = new Highlighter(this.term, o.theme);
     this.subs.push(this.marks);
+    // Not in the public API: it fires right before onData, for user input only.
+    const core = (this.term as unknown as { _core?: { coreService?: { onUserInput?: (f: () => void) => { dispose(): void } } } })._core?.coreService;
+    if (core?.onUserInput) {
+      this.tells = true;
+      this.typed = false;
+      this.subs.push(core.onUserInput(() => (this.typed = true)));
+    }
     // The app shortcuts must win before xterm turns keys into input. Composition
     // events (IME such as Unikey) are never touched here.
     this.term.attachCustomKeyEventHandler((e) => {
@@ -70,7 +80,11 @@ export class TermView {
       return !o.onKey(e);
     });
     this.subs.push(
-      this.term.onData(o.onData),
+      this.term.onData((s) => {
+        const typed = this.typed;
+        this.typed = !this.tells;
+        o.onData(s, typed && !/^\x1b\[[<M]/.test(s)); // a click belongs to one screen
+      }),
       this.term.onBinary(o.onBinary),
       this.term.onResize(({ cols, rows }) => o.onResize(cols, rows)),
       this.term.onSelectionChange(() => {
@@ -107,6 +121,11 @@ export class TermView {
   /** Not inside a full-screen program such as vim. */
   atShell() {
     return this.term.buffer.active.type === 'normal';
+  }
+
+  /** The arrow keys in the form that the program in the terminal has asked for. */
+  arrowsAsWanted(s: string): string {
+    return s.replace(/^\x1b[[O]([ABCDHF])$/, this.term.modes.applicationCursorKeysMode ? '\x1bO$1' : '\x1b[$1');
   }
 
   track(o: TrackerOptions): LineTracker {

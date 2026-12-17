@@ -23,6 +23,7 @@ App quản lý SSH cho Windows, nhỏ và nhanh. Một file exe, danh sách máy
 - Nhiều tab, kéo đổi chỗ được, mỗi tab một phiên riêng; chạy tốt vim, htop, tmux
 - Gợi ý lệnh bằng chữ mờ từ những lệnh bạn đã gõ, giống PowerShell
 - Lệnh lưu sẵn cho mọi VPS, một nhóm hoặc một VPS: bấm để điền, bấm ▶ để chạy. Lệnh của nhóm đang chia sẻ thì người nhận cũng dùng được
+- Chia một tab thành tối đa bốn terminal, gõ một lần vào mọi ô được tích
 - Thả file hoặc thư mục vào terminal để tải lên thư mục đang đứng
 - Bảng file cạnh terminal: duyệt thư mục trên VPS, tải về file, cả thư mục hoặc nén thành một file .zip, tải lên, sửa nhanh file cấu hình, đổi tên, xóa
 - SSH tunnel: nối HeidiSQL, DBeaver và phần mềm khác trên máy bạn vào database chỉ mở bên trong VPS, mẫu sẵn cho MySQL, PostgreSQL và Redis
@@ -62,6 +63,7 @@ Lần chạy đầu, bạn đặt mật khẩu chính và nhận một mã khôi
 | `Ctrl` `F` | Tìm trong terminal |
 | `Ctrl` `+` / `-` / `0` | Cỡ chữ |
 | `Ctrl` `Tab`, `Ctrl` `1`…`9` | Đổi tab |
+| `Alt` `←` `→` `↑` `↓` | Đổi ô khi chia màn hình |
 
 ## Build
 

@@ -17,6 +17,7 @@ import type {
   HostCheckState,
 } from './types';
 import { isRdp } from './distro';
+import { MAX_PANES, Split } from './split.svelte';
 import { fold } from './text';
 
 export type View = 'hosts' | 'keys' | 'known' | 'logs' | 'settings';
@@ -58,8 +59,12 @@ export class Tab {
   // Not reactive: output waiting for the terminal, and the writer it installs.
   pending: Uint8Array[] = [];
   sink: ((b: Uint8Array) => void) | null = null;
-  /** Types text as if pasted; installed by the terminal. */
+  /** Types text as if pasted; installed by the terminal, like the next two. */
   paste: ((s: string) => void) | null = null;
+  /** Takes keys typed in another pane. */
+  typeIn: ((s: string) => void) | null = null;
+  /** Types a saved command. False when a full-screen program is in the way. */
+  command: ((text: string, run: boolean) => boolean) | null = null;
 
   constructor(init: { hostId: string; title: string; os: string; target: string; quick: boolean }) {
     this.hostId = init.hostId;
@@ -106,6 +111,10 @@ class AppState {
   tabs = $state<Tab[]>([]);
   active = $state('hosts'); // 'hosts' or a Tab.key
   termFontSize = $state(15);
+  /** Tabs that show several terminals. */
+  splits = $state<Split[]>([]);
+  /** Height of the footer below the panes. */
+  footHeight = $state(45);
 
   /** A function is called while rendering, so the text follows a language switch. */
   toast = $state<{ id: number; text: string | (() => string) } | null>(null);
@@ -114,6 +123,20 @@ class AppState {
 
   get activeTab(): Tab | undefined {
     return this.tabs.find((t) => t.key === this.active);
+  }
+
+  splitOf(key: string): Split | undefined {
+    return this.splits.find((s) => s.panes.includes(key));
+  }
+
+  /** On screen: the active tab, or in a split with it. */
+  shown(key: string): boolean {
+    return this.active === key || !!this.splitOf(key)?.panes.includes(this.active);
+  }
+
+  /** What the tab bar shows: a split counts once, as its first pane. */
+  get bar(): Tab[] {
+    return this.tabs.filter((t) => (this.splitOf(t.key)?.panes[0] ?? t.key) === t.key);
   }
 
   hostById(id: string): HostView | undefined {
@@ -385,6 +408,8 @@ function apply(tab: Tab, it: Routed) {
     if (!tab.startedAt) tab.startedAt = Date.now();
   }
   if (e.state === 'lost') {
+    // Its next shell starts in another directory: typing to all must not go on there by itself.
+    app.splitOf(tab.key)?.tick(tab.key, false);
     if (!tab.retries) tab.lostAt = Date.now(); // keep the time of the first loss
     if (!e.startedAt) tab.startedAt = 0;
   }
@@ -509,6 +534,58 @@ export async function openWsl(d: WSLDistro, fresh = false) {
   await dial(tab);
 }
 
+// ---------- panes ----------
+
+/** Puts an open tab next to another one. */
+export function joinPane(tab: Tab, to: Tab) {
+  if (tab === to || (app.splitOf(to.key)?.panes.length ?? 1) >= MAX_PANES) return;
+  leaveSplit(tab);
+  let s = app.splitOf(to.key);
+  if (!s) {
+    app.splits.push(new Split());
+    s = app.splits[app.splits.length - 1];
+    s.panes.push(to.key);
+  }
+  s.panes.push(tab.key);
+  if (s.together) s.tick(tab.key, false);
+  arrange(app.bar);
+  app.active = tab.key;
+}
+
+/** Opens a new session next to a terminal. */
+export async function openBeside(h: HostView | WSLDistro, to: Tab) {
+  if ((app.splitOf(to.key)?.panes.length ?? 1) >= MAX_PANES) return;
+  const tab = new Tab({ hostId: h.id, title: h.name, os: h.os, target: 'addr' in h ? targetOf(h) : 'WSL', quick: false });
+  app.tabs.push(tab);
+  joinPane(app.tabs[app.tabs.length - 1], to);
+  await dial(tab);
+}
+
+/** Gives a pane a tab of its own again. */
+export function leaveSplit(tab: Tab) {
+  const s = app.splitOf(tab.key);
+  if (!s) return;
+  s.panes = s.panes.filter((k) => k !== tab.key);
+  s.off = s.off.filter((k) => k !== tab.key);
+  if (s.panes.length < 2) app.splits = app.splits.filter((x) => x !== s);
+}
+
+/** Puts app.tabs in the order of the bar, the panes of a split together. */
+function arrange(bar: Tab[]) {
+  app.tabs = bar.flatMap((t) => app.splitOf(t.key)?.panes.map((k) => app.tabs.find((x) => x.key === k)!) ?? [t]);
+}
+
+/** Shows a tab of the bar, with the pane that was used last. */
+export function showTab(key: string) {
+  const s = app.splitOf(key);
+  app.active = s ? (s.panes.includes(s.last) ? s.last : s.panes[0]) : key;
+}
+
+/** The active tab as the bar knows it. */
+export function activeBarKey(): string {
+  return app.splitOf(app.active)?.panes[0] ?? app.active;
+}
+
 /** Connects to user@host[:port] typed in the search box. */
 export async function openQuick(target: string) {
   const t = target.trim();
@@ -562,6 +639,8 @@ export async function retry(tab: Tab, cols: number, rows: number) {
 function removeTab(tab: Tab) {
   const i = app.tabs.indexOf(tab);
   if (i < 0) return;
+  const s = app.splitOf(tab.key);
+  leaveSplit(tab);
   stopRetry(tab);
   if (tab.sid) bySid.delete(tab.sid);
   tab.sink = null;
@@ -569,7 +648,7 @@ function removeTab(tab: Tab) {
   app.tabs.splice(i, 1);
   if (app.active === tab.key) {
     const next = app.tabs[i] ?? app.tabs[i - 1];
-    app.active = next ? next.key : 'hosts';
+    app.active = s?.panes[0] ?? next?.key ?? 'hosts';
   }
 }
 
@@ -581,23 +660,26 @@ export function closeTab(tab: Tab) {
 
 /** Moves a terminal tab by one place or more; Hosts always stays first. */
 export function moveTab(key: string, delta: number) {
-  const i = app.tabs.findIndex((t) => t.key === key);
+  const bar = app.bar;
+  const i = bar.findIndex((t) => t.key === key);
   const j = i + delta;
-  if (i < 0 || j < 0 || j >= app.tabs.length) return false;
-  const [t] = app.tabs.splice(i, 1);
-  app.tabs.splice(j, 0, t);
+  if (i < 0 || j < 0 || j >= bar.length) return false;
+  const [t] = bar.splice(i, 1);
+  bar.splice(j, 0, t);
+  arrange(bar);
   return true;
 }
 
 export function switchTab(delta: number) {
-  const keys = ['hosts', ...app.tabs.map((t) => t.key)];
-  const i = keys.indexOf(app.active);
-  app.active = keys[(i + delta + keys.length) % keys.length];
+  const keys = ['hosts', ...app.bar.map((t) => t.key)];
+  const i = keys.indexOf(activeBarKey());
+  showTab(keys[(i + delta + keys.length) % keys.length]);
 }
 
 export function switchToIndex(n: number) {
-  const keys = ['hosts', ...app.tabs.map((t) => t.key)];
-  app.active = n >= 9 ? keys[keys.length - 1] : (keys[n - 1] ?? app.active);
+  const keys = ['hosts', ...app.bar.map((t) => t.key)];
+  const key = n >= 9 ? keys[keys.length - 1] : keys[n - 1];
+  if (key) showTab(key);
 }
 
 // ---------- hosts ----------

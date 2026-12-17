@@ -23,6 +23,7 @@ A small, fast SSH manager for Windows. One exe, an encrypted list of your server
 - Tabs you can drag, each with its own session; works with vim, htop and tmux
 - Grey command suggestions from what you have typed before, as in PowerShell
 - Saved commands for all servers, one group or one server: click to type, ▶ to run. Those of a shared group are shared too
+- Split a tab into up to four terminals, and type once into all the ones you tick
 - Drop files or folders onto the terminal to upload them into the current directory
 - A file panel next to the terminal: browse the VPS, download files, whole folders or a folder as one .zip, upload, edit config files in place, rename and delete
 - SSH tunnels: connect HeidiSQL, DBeaver and other programs on your computer to a database that is only open inside the VPS, with presets for MySQL, PostgreSQL and Redis
@@ -62,6 +63,7 @@ On first start you set a master password and get a recovery code. Keep the code 
 | `Ctrl` `F` | Search in the terminal |
 | `Ctrl` `+` / `-` / `0` | Font size |
 | `Ctrl` `Tab`, `Ctrl` `1`…`9` | Switch tabs |
+| `Alt` `←` `→` `↑` `↓` | Switch panes in a split tab |
 
 ## Build
 

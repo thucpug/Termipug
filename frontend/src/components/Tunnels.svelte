@@ -146,8 +146,8 @@
 <svelte:window onpointerdown={outside} onkeydowncapture={key} onresize={() => open && place()} />
 
 <div class="wrap" bind:this={box}>
-  <button class="ghost fb" class:on={running > 0} type="button" aria-expanded={open} title={running ? t('{0} tunnel đang chạy', running) : undefined} onclick={toggle}>
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20v-7a9 9 0 0 1 18 0v7M8 20v-7a4 4 0 0 1 8 0v7M2 20h7M15 20h7" /></svg>Tunnel{#if running}<span class="count">{running}</span>{/if}
+  <button class="ghost fb" class:on={running > 0} type="button" aria-expanded={open} title={running ? t('{0} tunnel đang chạy', running) : t('Mở cổng vào dịch vụ bên trong VPS, như MySQL')} onclick={toggle}>
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20v-7a9 9 0 0 1 18 0v7M8 20v-7a4 4 0 0 1 8 0v7M2 20h7M15 20h7" /></svg><span class="lb">Tunnel</span>{#if running}<span class="count">{running}</span>{/if}
   </button>
   {#if open}
     <div class="box" role="dialog" aria-label="Tunnel" tabindex="-1" style:left="{left}px">

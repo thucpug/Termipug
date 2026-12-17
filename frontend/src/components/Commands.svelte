@@ -15,11 +15,12 @@
   let {
     hostId,
     title,
+    targets = [title],
     last,
     onfill,
     onrun,
     onclose,
-  }: { hostId: string; title: string; last: string; onfill: (text: string) => void; onrun: (text: string) => void; onclose: () => void } = $props();
+  }: { hostId: string; title: string; targets?: string[]; last: string; onfill: (text: string) => void; onrun: (text: string) => void; onclose: () => void } = $props();
 
   let list = $state.raw<CommandView[] | null>(null);
   let query = $state('');
@@ -65,7 +66,8 @@
 
   function run(c: CommandView) {
     if (!c.confirm) return onrun(c.text);
-    ask = { title: t('Chạy {0} trên {1}?', c.name, title), text: c.text, action: t('Chạy'), run: async () => onrun(c.text) };
+    const where = targets.length > 1 ? t('{0} VPS ({1})', targets.length, targets.join(', ')) : title;
+    ask = { title: t('Chạy {0} trên {1}?', c.name, where), text: c.text, action: t('Chạy'), run: async () => onrun(c.text) };
   }
 
   function remove(c: CommandView) {

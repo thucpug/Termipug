@@ -2,9 +2,10 @@
   import { tick } from 'svelte';
   import { win } from '../lib/api';
   import { t } from '../lib/i18n.svelte';
-  import { app, closeTab, go, moveTab, type Tab } from '../lib/state.svelte';
+  import { activeBarKey, app, closeTab, go, moveTab, showTab, type Tab } from '../lib/state.svelte';
   import { sortable } from '../lib/sortable';
   import { themeOf } from '../lib/themes';
+  import Confirm from './Confirm.svelte';
   import DistroLogo from './DistroLogo.svelte';
   import Icon from './Icon.svelte';
   import LangSwitch from './LangSwitch.svelte';
@@ -31,6 +32,21 @@
     return (tab.hostId && app.hostById(tab.hostId)?.os) || tab.os;
   }
 
+  const current = $derived(activeBarKey());
+
+  /** The terminals of a tab. */
+  function panes(tab: Tab): Tab[] {
+    return app.splitOf(tab.key)?.panes.map((k) => app.tabs.find((x) => x.key === k)!) ?? [tab];
+  }
+
+  let closing = $state.raw<Tab[] | null>(null);
+
+  function close(tab: Tab) {
+    const all = panes(tab);
+    if (all.length > 1) closing = all;
+    else closeTab(tab);
+  }
+
   function attention(tab: Tab): string {
     if (tab.state === 'lost') return t('Mất kết nối');
     if (tab.state === 'hostkey' || tab.state === 'hostkey-changed' || tab.state === 'password') return t('Cần bạn trả lời');
@@ -43,22 +59,22 @@
   }
 
   const sort = {
-    start: (i: number) => (app.active = app.tabs[i].key),
-    move: (from: number, to: number) => moveTab(app.tabs[from].key, to - from),
+    start: (i: number) => showTab(app.bar[i].key),
+    move: (from: number, to: number) => moveTab(app.bar[from].key, to - from),
   };
 
   function tabKey(e: KeyboardEvent) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     if (e.ctrlKey && e.shiftKey) {
-      const key = app.active;
+      const key = current;
       if (moveTab(key, e.key === 'ArrowRight' ? 1 : -1)) void tick().then(() => document.getElementById(`tab-${key}`)?.focus());
       e.preventDefault();
       return;
     }
-    const keys = ['hosts', ...app.tabs.map((x) => x.key)];
-    const i = keys.indexOf(app.active);
+    const keys = ['hosts', ...app.bar.map((x) => x.key)];
+    const i = keys.indexOf(current);
     const n = keys[(i + (e.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length];
-    app.active = n;
+    showTab(n);
     e.preventDefault();
     document.getElementById(`tab-${n}`)?.focus();
   }
@@ -88,9 +104,10 @@
         tabindex={app.active === 'hosts' ? 0 : -1}
         onclick={() => (app.active === 'hosts' ? go('hosts') : (app.active = 'hosts'))}>{t('Hosts')}</button
       >
-      {#each app.tabs as tab (tab.key)}
-        {@const on = app.active === tab.key}
-        {@const att = attention(tab)}
+      {#each app.bar as tab (tab.key)}
+        {@const on = current === tab.key}
+        {@const all = panes(tab)}
+        {@const att = all.map(attention).find(Boolean)}
         <div class="tab term" class:on data-sort style:background={on && tab.state === 'open' ? themeOf(app.settings?.termTheme).background : undefined}>
           <button
             id="tab-{tab.key}"
@@ -98,15 +115,16 @@
             role="tab"
             aria-selected={on}
             tabindex={on ? 0 : -1}
-            title={tab.target}
-            onclick={() => (app.active = tab.key)}
-            onauxclick={(e) => e.button === 1 && closeTab(tab)}
+            title={all.map((x) => x.target).join('\n')}
+            onclick={() => (on || showTab(tab.key))}
+            onauxclick={(e) => e.button === 1 && close(tab)}
           >
             <DistroLogo os={osOf(tab)} tile={false} size={14} />
             <span class="name">{tab.title}</span>
+            {#if all.length > 1}<span class="more" title={t('{0} ô trong tab này', all.length)}>+{all.length - 1}</span>{/if}
             {#if att}<span class="dot" title={att}><span class="sr-only">{att}</span></span>{/if}
           </button>
-          <button class="ghost x" type="button" data-nodrag aria-label={t('Đóng tab {0}', tab.title)} onclick={() => closeTab(tab)}>
+          <button class="ghost x" type="button" data-nodrag aria-label={t('Đóng tab {0}', tab.title)} onclick={() => close(tab)}>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" /></svg>
           </button>
         </div>
@@ -149,6 +167,19 @@
   </div>
 </header>
 
+{#if closing}
+  {@const all = closing}
+  <Confirm
+    title={t('Đóng cả {0} terminal?', all.length)}
+    text={t('Tab này đang mở {0}. Muốn đóng một ô thì bấm dấu ✕ trên ô đó.', all.map((x) => x.title).join(', '))}
+    action={t('Đóng tất cả')}
+    run={async () => {
+      for (const x of all) closeTab(x);
+    }}
+    onclose={() => (closing = null)}
+  />
+{/if}
+
 <style>
   header {
     --wails-draggable: drag;
@@ -176,6 +207,7 @@
   .tab:global(.dragging) .tab-main { cursor: grabbing; }
   .tab-main:focus-visible { outline-offset: -2px; }
   .name { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+  .more { flex: none; padding: 0 6px; border-radius: 6px; background: var(--bg-seg-on); color: var(--text-2); font-size: 12px; line-height: 18px; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); flex: none; }
   .x { display: none; place-items: center; width: 26px; height: 26px; padding: 0; flex: none; }
   .tab.term.on .x { display: grid; }

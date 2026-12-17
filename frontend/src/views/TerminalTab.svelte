@@ -8,8 +8,10 @@
   import type { LineTracker } from '../lib/lineTracker';
   import { nextWord, suggest } from '../lib/suggest';
   import Commands from '../components/Commands.svelte';
+  import SplitPicker from '../components/SplitPicker.svelte';
   import ThemePicker from '../components/ThemePicker.svelte';
   import { themeOf } from '../lib/themes';
+  import { onScreen } from '../lib/onscreen';
   import { onMount, tick } from 'svelte';
   import DistroLogo from '../components/DistroLogo.svelte';
   import Icon from '../components/Icon.svelte';
@@ -19,7 +21,8 @@
   import VpsStats from '../components/VpsStats.svelte';
   import { api, binaryToB64, copyText, errText, readClipboard, textToB64 } from '../lib/api';
   import { t } from '../lib/i18n.svelte';
-  import { app, closeTab, commandHistory, loadList, openPanel, rememberCommand, retry, setSuggestList, stopRetry, toast, type Tab } from '../lib/state.svelte';
+  import { MAX_PANES } from '../lib/split.svelte';
+  import { app, closeTab, commandHistory, leaveSplit, loadList, openPanel, rememberCommand, retry, setSuggestList, stopRetry, toast, type Tab } from '../lib/state.svelte';
   import { fmtClock, fmtDate, fmtDuration, keyTypeName } from '../lib/text';
   import type { TermView } from '../lib/term';
 
@@ -32,7 +35,11 @@
   let needFit = true;
   let sentSize = '';
 
-  const visible = $derived(app.active === tab.key);
+  // In a split several terminals are visible; the focused one is app.active.
+  const split = $derived(app.splitOf(tab.key));
+  const visible = $derived(app.shown(tab.key));
+  const focused = $derived(app.active === tab.key);
+  const rect = $derived(split?.rect(tab.key));
   const theme = $derived(themeOf(app.settings?.termTheme));
   const os = $derived((tab.hostId && app.hostById(tab.hostId)?.os) || tab.os);
   const showTerm = $derived(tab.state === 'open' || (tab.everOpen && (tab.state === 'lost' || tab.state === 'connecting')));
@@ -59,9 +66,9 @@
           theme,
           fontFamily: app.settings?.fontFamily || 'Cascadia Mono',
           fontSize: app.termFontSize,
-          onData: (s) => {
-            tracker?.input(s);
-            send(textToB64(s));
+          onData: (s, typed) => {
+            type(s);
+            if (typed && !alone) for (const o of others()) o.typeIn?.(s);
           },
           onBinary: (s) => send(binaryToB64(s)),
           onResize: (c, r) => pushSize(c, r),
@@ -75,9 +82,16 @@
         view.highlight(!app.settings?.noHighlight);
         tracker = view.track({ onChange: onLine, onCommand, latency: () => tab.latency || 50 });
         tab.paste = (s) => {
-          view?.paste(s);
+          pasteHere(s);
           view?.focus();
         };
+        tab.typeIn = (s) => {
+          // A paste is marked only where the program wants that, so let this terminal do it.
+          const pasted = /^\x1b\[200~([^]*)\x1b\[201~$/.exec(s);
+          if (pasted) pasteHere(pasted[1]);
+          else if (view) type(view.arrowsAsWanted(s));
+        };
+        tab.command = commandHere;
         tab.sink = (b) => view?.write(b, () => ack(b.length));
         for (const b of tab.pending) tab.sink(b);
         tab.pending = [];
@@ -88,7 +102,7 @@
         ro.observe(host);
         ready = true;
         refit();
-        if (visible && tab.state === 'open') view.focus();
+        if (focused && tab.state === 'open') view.focus();
       })
       .catch((e) => (loadErr = errText(e)));
     return () => {
@@ -97,6 +111,7 @@
       clearTimeout(selTimer);
       ro?.disconnect();
       if (tab.sink) tab.sink = null;
+      tab.paste = tab.typeIn = tab.command = null;
       view?.dispose();
       view = null;
     };
@@ -117,6 +132,38 @@
       if (tab.state === 'open') toast(errText(e));
     });
   }
+
+  function type(s: string) {
+    tracker?.input(s);
+    send(textToB64(s));
+  }
+
+  // ---------- typing into several panes ----------
+  let alone = false; // what goes in now is for this terminal only
+
+  /** The other terminals that get what is typed here. */
+  function others(): Tab[] {
+    if (!split?.takesPart(tab.key)) return [];
+    return app.tabs.filter((x) => x !== tab && split.panes.includes(x.key) && split.takesPart(x.key) && x.state === 'open');
+  }
+  const targets = $derived([tab, ...others()]);
+
+  function pasteHere(s: string) {
+    alone = true;
+    view?.paste(s);
+    alone = false;
+  }
+
+  function toggleTogether() {
+    if (!split) return;
+    split.together = !split.together;
+    split.off = split.panes.filter((k) => app.tabs.find((x) => x.key === k)?.state === 'lost');
+    view?.focus();
+  }
+
+  $effect(() => {
+    if (focused && split) split.last = tab.key;
+  });
 
   function pushSize(cols: number, rows: number) {
     const k = `${tab.sid} ${cols}x${rows}`;
@@ -142,6 +189,11 @@
     tick().then(() => {
       if (needFit) refit();
       view?.refresh();
+    });
+  });
+  $effect(() => {
+    if (!focused || !ready) return;
+    tick().then(() => {
       if (tab.state === 'open' && !searchOpen) view?.focus();
     });
   });
@@ -153,7 +205,7 @@
 
   // shell opened: focus it
   $effect(() => {
-    if (tab.state === 'open' && ready && visible) tick().then(() => { refit(); view?.focus(); });
+    if (tab.state === 'open' && ready && visible) tick().then(() => { refit(); if (focused) view?.focus(); });
   });
 
   // font changes from Ctrl +/-/0 or settings
@@ -183,7 +235,7 @@
   const suggesting = $derived(!app.settings?.noSuggest);
 
   function onLine(line: string | null, drawn: boolean) {
-    if (!drawn || !line || !suggesting || !visible || !screenEl) {
+    if (!drawn || !line || !suggesting || !focused || !screenEl) {
       // Keep what is shown while the next letter of it is on its way: no flicker.
       if (line === null || !hints?.cmds[0]?.startsWith(line) || line.length < hints.line.length) hints = null;
       return;
@@ -208,8 +260,8 @@
     const rest = cmd.slice(line.length);
     const s = word ? nextWord(rest) : rest;
     hints = null;
-    tracker?.input(s);
-    send(textToB64(s));
+    type(s);
+    for (const o of others()) o.typeIn?.(s);
     return true;
   }
 
@@ -238,20 +290,35 @@
   let cmdsOpen = $state(false);
   let cmdsEl = $state<HTMLDivElement>();
 
+  function commandHere(text: string, run: boolean): boolean {
+    if (!view?.atShell()) return false;
+    if (tracker?.line) type('\x15'); // Ctrl+U: the half-typed line must not mix with the command
+    pasteHere(text);
+    if (run) type('\r');
+    return true;
+  }
+
   function typeCommand(text: string, run: boolean) {
     cmdsOpen = false;
-    if (!view?.atShell()) return toast(() => t('Hãy thoát chương trình đang mở toàn màn hình rồi chạy lệnh.'));
-    if (tracker?.line) {
-      tracker.input('\x15'); // Ctrl+U: the half-typed line must not mix with the command
-      send(textToB64('\x15'));
-    }
-    view.paste(text);
-    if (run) {
-      tracker?.input('\r');
-      send(textToB64('\r'));
-    }
-    view.focus();
+    const missed = targets.filter((x) => !x.command?.(text, run));
+    if (missed.length)
+      toast(() =>
+        targets.length > 1
+          ? t('{0} đang mở chương trình toàn màn hình nên chưa nhận lệnh.', missed.map((x) => x.title).join(', '))
+          : t('Hãy thoát chương trình đang mở toàn màn hình rồi chạy lệnh.'),
+      );
+    view?.focus();
   }
+
+  // ---------- split ----------
+  let splitting = $state(false);
+  let splitEl = $state<HTMLDivElement>();
+  const full = $derived((split?.panes.length ?? 1) >= MAX_PANES);
+
+  let footHeight = $state(0);
+  $effect(() => {
+    if (split && focused && footHeight) app.footHeight = footHeight;
+  });
 
   // ---------- files of the VPS ----------
   const ssh = $derived(!tab.hostId.startsWith('wsl:'));
@@ -269,15 +336,16 @@
 
   function pickOutside(e: PointerEvent) {
     if (picking && !pickEl?.contains(e.target as Node)) picking = false;
+    if (splitting && !splitEl?.contains(e.target as Node)) splitting = false;
     // Its dialogs are outside of it in the page, but part of it.
     if (cmdsOpen && !cmdsEl?.contains(e.target as Node) && !document.querySelector('dialog[open]')) cmdsOpen = false;
   }
 
   function pickKey(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !(picking || cmdsOpen) || document.querySelector('dialog[open]')) return;
+    if (e.key !== 'Escape' || !(picking || cmdsOpen || splitting) || document.querySelector('dialog[open]')) return;
     e.preventDefault();
     e.stopPropagation();
-    picking = cmdsOpen = false;
+    picking = cmdsOpen = splitting = false;
     view?.focus();
   }
 
@@ -479,8 +547,32 @@
 
 <svelte:window onpointerdown={pickOutside} onkeydowncapture={pickKey} />
 
-<section class="tabview" class:hidden={!visible} data-drop={tab.key} aria-label={t('Terminal {0}', tab.title)}>
+<section class="tabview" class:split={!!split} class:hidden={!visible} aria-label={t('Terminal {0}', tab.title)}>
   <h1 class="sr-only">{t('Terminal {0}', tab.title)}</h1>
+  <!-- Pressing anywhere in a pane makes it the active one. -->
+  <div
+    class="pane"
+    class:hot={split?.takesPart(tab.key) && tab.state === 'open'}
+    data-drop={tab.key}
+    role="presentation"
+    onpointerdowncapture={() => (app.active = tab.key)}
+    onfocusincapture={() => (app.active = tab.key)}
+    style:left={rect && `${rect.l}%`}
+    style:width={rect && `${rect.w}%`}
+    style:top={rect && `calc((100% - var(--foot)) * ${rect.t / 100})`}
+    style:height={rect && `calc((100% - var(--foot)) * ${rect.h / 100})`}
+  >
+  {#if split}
+    <div class="phead" class:on={focused}>
+      <span class="sdot" title={STATUS.text} style:background={STATUS.color}></span>
+      <span class="ptitle" title={tab.target}>{tab.title}</span>
+      {#if split.together}
+        <label class="part"><input type="checkbox" checked={split.takesPart(tab.key)} onchange={(e) => { split.tick(tab.key, e.currentTarget.checked); view?.focus(); }} />{t('Nhận phím gõ chung')}</label>
+      {/if}
+      <button class="ghost pb" type="button" aria-label={t('Tách {0} ra tab riêng', tab.title)} title={t('Tách ra tab riêng')} onclick={() => leaveSplit(tab)}><Icon name="detach" size={14} /></button>
+      <button class="ghost pb" type="button" aria-label={t('Đóng ô {0}', tab.title)} title={t('Đóng ô này')} onclick={() => closeTab(tab)}><Icon name="close" size={14} /></button>
+    </div>
+  {/if}
   <div class="mid">
   <div class="screen" bind:this={screenEl} style:background={showTerm ? theme.background : undefined}>
     {#if hints && showTerm}
@@ -576,7 +668,7 @@
             >
               <div class="field">
                 <label for="cp-{tab.key}">{tab.canSave ? t('Mật khẩu khác') : t('Mật khẩu')}</label>
-                <PasswordInput id="cp-{tab.key}" bind:value={pw} placeholder={t('Nhập mật khẩu')} invalid={!!answerErr} autofocus={visible} describedby="cp-err-{tab.key}" />
+                <PasswordInput id="cp-{tab.key}" bind:value={pw} placeholder={t('Nhập mật khẩu')} invalid={!!answerErr} autofocus={focused} describedby="cp-err-{tab.key}" />
               </div>
               {#if tab.canSave && !tab.quick}
                 <label class="check" for="cs-{tab.key}"><input id="cs-{tab.key}" type="checkbox" bind:checked={savePw} /><span>{t('Lưu mật khẩu này cho {0}', tab.title)}</span></label>
@@ -653,15 +745,16 @@
   {/if}
 
   <UploadDrop {tab} {filesDir} />
+  </div>
 
-  <footer class:open={tab.state === 'open'}>
+  <footer class:open={tab.state === 'open'} class:hidden={!focused} bind:offsetHeight={footHeight}>
     <div class="fl-left">
       <span class="st"><span class="sdot" style:background={STATUS.color}></span>{STATUS.text}</span>
       <span class="mono tgt">{tab.target}</span>
       {#if tab.state === 'open'}
         {#if tab.latency}<span class="num">{tab.latency} ms</span>{/if}
         <VpsStats {tab} />
-        {#if app.settings?.logOutput}<span>{t('Đang ghi log')}</span>{/if}
+        {#if app.settings?.logOutput}<span class="logging">{t('Đang ghi log')}</span>{/if}
       {/if}
     </div>
     {#if tab.state === 'open'}
@@ -670,26 +763,35 @@
           <button class="ghost fb" type="button" onclick={() => { saving = true; quickName = ''; quickErr = ''; }}>{t('Lưu host')}</button>
         {/if}
         {#if ssh}
-          <button class="ghost fb" type="button" aria-pressed={filesOpen} onclick={() => (filesOpen ? closeFiles() : (filesOpen = true))} title={t('Xem, sửa và tải file trên VPS')}><Icon name="folder" size={15} />{t('File')}</button>
+          <button class="ghost fb" type="button" aria-pressed={filesOpen} onclick={() => (filesOpen ? closeFiles() : (filesOpen = true))} title={t('Xem, sửa và tải file trên VPS')}><Icon name="folder" size={15} /><span class="lb">{t('File')}</span></button>
         {/if}
         <div class="pickwrap" bind:this={cmdsEl}>
-          <button class="ghost fb" type="button" aria-expanded={cmdsOpen} onclick={() => (cmdsOpen = !cmdsOpen)}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 14l4 3-4 3z" /></svg>{t('Lệnh')}
+          <button class="ghost fb" type="button" aria-expanded={cmdsOpen} title={t('Lệnh lưu sẵn')} onclick={() => (cmdsOpen = !cmdsOpen)}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 14l4 3-4 3z" /></svg><span class="lb">{t('Lệnh')}</span>
           </button>
           {#if cmdsOpen}
-            <div class="pickbox cmdbox" role="dialog" aria-label={t('Lệnh lưu sẵn')} tabindex="-1">
-              <Commands hostId={tab.hostId} title={tab.title} last={lastCmd} onfill={(x) => typeCommand(x, false)} onrun={(x) => typeCommand(x, true)} onclose={() => (cmdsOpen = false)} />
+            <div class="pickbox cmdbox" {@attach onScreen} role="dialog" aria-label={t('Lệnh lưu sẵn')} tabindex="-1">
+              <Commands hostId={tab.hostId} title={tab.title} last={lastCmd} targets={targets.map((x) => x.title)} onfill={(x) => typeCommand(x, false)} onrun={(x) => typeCommand(x, true)} onclose={() => (cmdsOpen = false)} />
             </div>
           {/if}
         </div>
+        <div class="pickwrap" bind:this={splitEl}>
+          <button class="ghost fb" type="button" aria-expanded={splitting} disabled={full} title={full ? t('Một tab chứa tối đa {0} ô', MAX_PANES) : t('Mở thêm VPS bên cạnh')} onclick={() => (splitting = !splitting)}><Icon name="split" size={15} /><span class="lb first">{t('Chia đôi')}</span></button>
+          {#if splitting}
+            <div class="pickbox splitbox" {@attach onScreen} role="dialog" aria-label={t('Mở thêm VPS bên cạnh')} tabindex="-1"><SplitPicker {tab} onclose={() => (splitting = false)} /></div>
+          {/if}
+        </div>
+        {#if split}
+          <button class="ghost fb both" type="button" aria-pressed={split.together} title={t('Gõ một lần vào mọi ô được tích')} onclick={toggleTogether}><Icon name="keyboard" size={16} />{split.takesPart(tab.key) ? t('Gõ chung: {0} VPS', targets.length) : t('Gõ chung')}</button>
+        {/if}
         {#if !tab.hostId.startsWith('wsl:')}<Tunnels {tab} onclose={() => view?.focus()} />{/if}
-        <button class="ghost fb" type="button" onclick={openSearch} title="Ctrl+F"><Icon name="search" size={15} />{t('Tìm')}</button>
+        <button class="ghost fb" type="button" onclick={openSearch} title="{t('Tìm trong terminal')} (Ctrl+F)"><Icon name="search" size={15} /><span class="lb first">{t('Tìm')}</span></button>
         <div class="pickwrap" bind:this={pickEl}>
-          <button class="ghost fb" type="button" aria-expanded={picking} onclick={() => (picking = !picking)}>
-            <span class="pal" aria-hidden="true">{#each [1, 3, 4] as i (i)}<i style:background={theme.normal[i]}></i>{/each}</span>{t('Màu')}
+          <button class="ghost fb" type="button" aria-expanded={picking} title={t('Chọn tone màu terminal')} onclick={() => (picking = !picking)}>
+            <span class="pal" aria-hidden="true">{#each [1, 3, 4] as i (i)}<i style:background={theme.normal[i]}></i>{/each}</span><span class="lb first">{t('Màu')}</span>
           </button>
           {#if picking}
-            <div class="pickbox" role="dialog" aria-label={t('Chọn tone màu terminal')} tabindex="-1"><ThemePicker /></div>
+            <div class="pickbox" {@attach onScreen} role="dialog" aria-label={t('Chọn tone màu terminal')} tabindex="-1"><ThemePicker /></div>
           {/if}
         </div>
         <button class="ghost fa" type="button" onclick={() => zoom(-1)} aria-label={t('Giảm cỡ chữ')} title="Ctrl -" style:font-size="12px">A</button>
@@ -704,6 +806,22 @@
 <style>
   .tabview { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
   .tabview.hidden { display: none; }
+  .pane { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* In a split the panes share one area and the footer of the focused one is below it. */
+  .tabview.split { background: none; pointer-events: none; }
+  .split .pane { position: absolute; background: var(--bg); pointer-events: auto; overflow: hidden; }
+  .split footer { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: auto; }
+  footer.hidden { display: none; }
+  .pane.hot::after { content: ''; position: absolute; inset: 0; z-index: 25; border: 2px solid var(--accent); pointer-events: none; }
+  .phead { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 14px; background: var(--bg-header); border-bottom: 1px solid var(--line); color: var(--text-4); font-size: 13px; }
+  .phead.on { background: var(--bg-panel); color: var(--text); }
+  .ptitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .part { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; cursor: pointer; color: var(--text-2); }
+  .part input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+  .pb { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; }
+  .splitbox { right: -160px; width: min(420px, calc(100vw - 40px)); padding: 12px; }
+  .both[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .both[aria-pressed='true']:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
   .mid { flex: 1; min-height: 0; display: flex; }
   .screen { position: relative; flex: 1; min-width: 0; }
   .xterm-host { position: absolute; inset: 16px 8px 8px 20px; }
@@ -753,12 +871,18 @@
     min-height: 45px; padding: 5px 20px; background: var(--bg-panel); border-top: 1px solid var(--line); font-size: 13px; color: var(--text-3);
   }
   footer.open { padding: 5px 10px 5px 20px; }
-  .fl-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-width: 0; }
+  /* What does not fit next to the buttons is left out, the numbers of the VPS
+     first; see VpsStats. Below about 420px it has a line to itself. */
+  .fl-left { flex: 1 1 420px; container: foot / inline-size; display: flex; align-items: center; gap: 4px 20px; min-width: 0; height: 34px; white-space: nowrap; overflow: hidden; }
+  @container foot (max-width: 859px) { .logging { display: none; } }
   .st { display: flex; align-items: center; gap: 8px; color: var(--text); }
   .sdot { width: 8px; height: 8px; border-radius: 50%; }
-  .tgt { font-size: 12.5px; }
+  .tgt { font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .num { font-variant-numeric: tabular-nums; }
-  .fl-right { display: flex; align-items: center; gap: 2px; }
+  .fl-right { flex: none; display: flex; align-items: center; gap: 2px; }
+  /* Narrower windows: icons without their names, the least used ones first. */
+  @media (max-width: 1599px) { .lb.first { display: none; } }
+  @media (max-width: 1099px) { footer :global(.lb) { display: none; } }
   .fb { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; }
   .fb[aria-pressed='true'] { background: var(--bg-ghost-hover); color: var(--text); }
   .pal { display: flex; gap: 3px; }

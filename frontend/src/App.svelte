@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import SplitLines from './components/SplitLines.svelte';
   import TitleBar from './components/TitleBar.svelte';
   import Toast from './components/Toast.svelte';
   import { errText, initBackend } from './lib/api';
@@ -48,6 +49,13 @@
       e.preventDefault();
       e.stopPropagation();
       switchToIndex(Number(e.code.slice(5)));
+      return;
+    }
+    const to = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (to && split && e.altKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      app.active = split.beside(app.active, to[0], to[1]) ?? app.active;
     }
   }
 
@@ -60,6 +68,7 @@
 
   // Kept in a fixed order: dragging a tab must not move its terminal in the page,
   // which would reset scrolling and focus.
+  const split = $derived(app.splitOf(app.active));
   const terminals = $derived([...app.tabs].sort((a, b) => (a.key < b.key ? -1 : 1)));
 </script>
 
@@ -70,7 +79,7 @@
   {#if fatal}
     <main class="fatal"><p class="err" role="alert">{t('Không khởi động được: {0}', fatal)}</p></main>
   {:else if app.phase === 'open'}
-    <div class="body">
+    <div class="body" style:--foot="{app.footHeight}px">
       <div class="hostsarea" class:hidden={app.active !== 'hosts'}>
         <Sidebar />
         {#if app.view === 'hosts'}
@@ -86,6 +95,7 @@
       {#each terminals as t (t.key)}
         <TerminalTab tab={t} />
       {/each}
+      {#if split}<SplitLines {split} />{/if}
     </div>
   {:else if app.phase === 'new' || app.phase === 'locked'}
     <Start />

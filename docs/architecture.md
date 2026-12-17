@@ -314,7 +314,7 @@ Sự kiện Go gửi sang giao diện:
 - RAM đã dùng = `MemTotal - MemAvailable`; kernel cũ không có `MemAvailable` (CentOS 6) thì trừ `MemFree + Buffers + Cached + SReclaimable`. Ổ đĩa: bỏ tmpfs, devtmpfs, overlay, squashfs, efivarfs và các mount dưới `/snap`, `/var/lib/docker`, `/run`, `/dev`, `/sys`, `/proc`; mỗi thiết bị một lần; `total = used + available` để phần trăm khớp với `df`; `/` trước, rồi theo phần trăm giảm dần, tối đa 16.
 - Số từ VPS không được tin: có giới hạn (byte ≤ 2^53, load ≤ 10^6, phần trăm 0–100), không chia cho 0, bỏ NaN và số âm.
 - `ok = false`, không lỗi: không có `/proc` (FreeBSD), không cho chạy lệnh, shell bị khóa hoặc menu thay cho shell, phiên không phải SSH (WSL). Lỗi lẻ (chậm, rớt, trả lời lạ) trả lỗi; ba lần liền thì `ok = false` cho kết nối đó. Gọi lần hai khi lần trước chưa xong thì trả ngay số gần nhất.
-- `frontend/src/components/VpsStats.svelte`: chỉ hỏi cho tab đang xem, ở trạng thái `open`, khi `document.hidden` là false; lần đầu, thêm một lần sau 1 giây để có CPU, rồi 5 giây một lần; mỗi lúc một lượt. Chưa có số thì không hiện gì. Từ 80% màu `--accent`, từ 90% màu `--danger` đậm; CPU phải cao ba lần liền. Ổ hiện `/`, trừ khi ổ khác từ 90%. Cửa sổ hẹp thì ẩn bớt theo thứ hạng (bình thường trước cao, rồi ổ, RAM, CPU) bằng media query, để chân trang giữ số dòng như khi không có số liệu (một dòng từ khoảng 1015px). Tắt bằng `noStats` trong Cài đặt > Terminal.
+- `frontend/src/components/VpsStats.svelte`: chỉ hỏi cho tab đang xem, ở trạng thái `open`, khi `document.hidden` là false; lần đầu, thêm một lần sau 1 giây để có CPU, rồi 5 giây một lần; mỗi lúc một lượt. Chưa có số thì không hiện gì. Từ 80% màu `--accent`, từ 90% màu `--danger` đậm; CPU phải cao ba lần liền. Ổ hiện `/`, trừ khi ổ khác từ 90%. Chân trang hẹp thì ẩn bớt theo thứ hạng (bình thường trước cao, rồi ổ, RAM, CPU) bằng container query trên phần trái của chân trang (`foot`), nên thêm nút bên phải không phải đo lại. Tắt bằng `noStats` trong Cài đặt > Terminal.
 
 ### Kéo thả file vào terminal
 
@@ -332,6 +332,13 @@ Sự kiện Go gửi sang giao diện:
 - Tải về dạng .zip: VPS chạy `tar -czf -` (`Session.Stream`), app đọc luồng đó và đóng thành zip trên máy này (`remote.Zip`), nên VPS không cần `zip` hay chỗ trống. Liên kết tới file và hard link được lấy thêm qua SFTP. Chỉ khi `tar` kết thúc đúng và đủ dữ liệu thì file mới có tên thật; file không đọc được thì báo tên sau khi xong.
 - Tải lên từ bảng đi cùng đường tar với kéo thả vào terminal.
 - `FileEditor.svelte` đặt `tab.unsaved` khi có thay đổi chưa lưu: phiên kết thúc thì tab ở lại với trạng thái `lost`, nối lại rồi lưu được.
+
+### Chia màn hình và gõ chung
+
+- Mỗi ô là một `Tab` bình thường với phiên riêng; `lib/split.svelte.ts` chỉ ghi những tab nào đứng chung và vị trí đường chia. `app.active` là ô đang có focus, `app.shown(key)` là đang thấy trên màn hình, `app.bar` là các tab trên thanh. Terminal không bao giờ bị chuyển chỗ trong trang, chỉ đổi `left/top/width/height`.
+- Gõ chung nằm hết ở giao diện: `TerminalTab` gọi `typeIn` của các ô khác. Chỉ chép thứ người dùng gõ hoặc dán: `TermView` dùng sự kiện nội bộ `onUserInput` của xterm để bỏ câu trả lời của terminal (vị trí con trỏ, loại thiết bị, focus), và bỏ chuột. Nâng cấp xterm thì phải thử lại chỗ này.
+- Phím mũi tên đổi theo chế độ của từng terminal, đoạn dán do từng terminal tự đánh dấu. Lệnh lưu sẵn chạy ở từng ô, ô đang mở chương trình toàn màn hình thì bỏ qua và báo tên.
+- Ô mất kết nối thì tự bỏ tích, vì shell mới đứng ở thư mục khác. Ô thêm vào khi đang gõ chung cũng chưa được tích.
 
 ### SSH tunnel
 

@@ -158,20 +158,15 @@
   .warn { color: var(--accent); }
   .danger { color: var(--danger); font-weight: 700; }
 
-  /* Narrow windows: the footer keeps the lines it has without the numbers. It
-     is one line from about 1015px (1050px in English); below that the left part
-     has a line to itself. The widths hold for both languages. */
-  @media (max-width: 1364px) {
+  /* By the room that the buttons leave for this part of the footer. */
+  @container foot (max-width: 779px) {
     .r3 { display: none; }
     .mnt { max-width: 9ch; }
   }
-  @media (max-width: 1264px) {
+  @container foot (max-width: 659px) {
     .r2 { display: none; }
   }
-  @media (min-width: 1015px) and (max-width: 1194px) {
+  @container foot (max-width: 539px) {
     .stats { display: none; }
-  }
-  @media (max-width: 1014px) {
-    .r2 { display: inline-flex; }
   }
 </style>

@@ -663,9 +663,33 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'VPS đã đóng phiên này': 'The VPS ended this session',
   'Xem, sửa và tải file trên VPS': 'See, edit and download files on the VPS',
 
+  // Panes
+  'Mở cạnh {0}': 'Open next to {0}',
+  'Tìm VPS': 'Find a VPS',
+  'Mở phiên mới': 'Open a new session',
+  'Kéo để đổi cỡ các ô': 'Drag to resize the panes',
+  '{0} ô trong tab này': '{0} panes in this tab',
+  'Đóng cả {0} terminal?': 'Close all {0} terminals?',
+  'Tab này đang mở {0}. Muốn đóng một ô thì bấm dấu ✕ trên ô đó.': 'This tab has {0} open. To close one pane, use the ✕ on it.',
+  'Đóng tất cả': 'Close all',
+  '{0} đang mở chương trình toàn màn hình nên chưa nhận lệnh.': '{0}: a full-screen program is open, so the command was not typed there.',
+  'Nhận phím gõ chung': 'Gets shared typing',
+  'Tách {0} ra tab riêng': 'Move {0} to its own tab',
+  'Tách ra tab riêng': 'Move to its own tab',
+  'Đóng ô {0}': 'Close the pane {0}',
+  'Đóng ô này': 'Close this pane',
+  'Một tab chứa tối đa {0} ô': 'A tab holds at most {0} panes',
+  'Mở thêm VPS bên cạnh': 'Open another VPS next to this one',
+  'Chia đôi': 'Split',
+  'Gõ một lần vào mọi ô được tích': 'Type once into every ticked pane',
+  'Gõ chung: {0} VPS': 'Typing to {0} VPS',
+  'Gõ chung': 'Type to all',
+  '{0} VPS ({1})': '{0} VPS ({1})',
+
   // Tunnels.svelte
   'Nối phần mềm trên máy này (HeidiSQL, DBeaver...) vào dịch vụ chỉ mở bên trong VPS.':
     'Connects programs on this computer (HeidiSQL, DBeaver...) to services that are only open inside the VPS.',
+  'Mở cổng vào dịch vụ bên trong VPS, như MySQL': 'Open a port to a service inside the VPS, such as MySQL',
   'Thêm tunnel': 'Add tunnel',
   'Mẫu sẵn': 'Presets',
   'Cổng máy này': 'Local port',
