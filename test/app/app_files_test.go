@@ -71,7 +71,7 @@ func TestFiles(t *testing.T) {
 	a.ask.save = func(_, name string) (string, error) { return filepath.Join(dir, name), nil }
 	a.ask.folder = func(string) (string, error) { return dir, nil }
 	for range 2 { // the second folder gets a name of its own
-		id, err := a.Download(sid, "/etc/app")
+		id, err := a.Download(sid, []string{"/etc/app"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestFiles(t *testing.T) {
 		}
 		eventually(t, "the next one may start", func() bool { ls, _, _ := a.session(sid); ls.mu.Lock(); defer ls.mu.Unlock(); return ls.download == nil })
 	}
-	id, err := a.Download(sid, "/etc/app/y.conf")
+	id, err := a.Download(sid, []string{"/etc/app/y.conf"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestFiles(t *testing.T) {
 		}
 	}
 	a.ask.save = func(string, string) (string, error) { return "", nil }
-	if id, err := a.Download(sid, "/etc/app/y.conf"); id != "" || err != nil {
+	if id, err := a.Download(sid, []string{"/etc/app/y.conf"}); id != "" || err != nil {
 		t.Fatal("cancelled dialog:", id, err)
 	}
 
@@ -101,10 +101,10 @@ func TestFiles(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 
-	if err := a.DeleteFile(sid, "/etc"); err == nil {
+	if err := a.DeleteFiles(sid, []string{"/etc"}); err == nil {
 		t.Fatal("deleted /etc")
 	}
-	if err := a.DeleteFile(sid, "/etc/app"); err != nil {
+	if err := a.DeleteFiles(sid, []string{"/etc/app"}); err != nil {
 		t.Fatal(err)
 	}
 	if l, _ := a.ListFiles(sid, "/etc"); len(l.Entries) != 0 {
@@ -178,7 +178,7 @@ func TestDownloadCutOff(t *testing.T) {
 	}
 	dir := t.TempDir()
 	a.ask.save = func(_, name string) (string, error) { srv.drop(); return filepath.Join(dir, name), nil }
-	id, err := a.Download(sid, "/etc/app/big")
+	id, err := a.Download(sid, []string{"/etc/app/big"})
 	if err == nil {
 		if st := r.waitDownload(t, id); st.State != "error" || st.Message == "" {
 			t.Fatalf("%+v", st)

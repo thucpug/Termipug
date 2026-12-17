@@ -30,6 +30,10 @@ export function CancelUpload(arg1) {
   return window['go']['main']['App']['CancelUpload'](arg1);
 }
 
+export function ChangeMode(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['ChangeMode'](arg1, arg2, arg3, arg4);
+}
+
 export function ChangePassword(arg1, arg2) {
   return window['go']['main']['App']['ChangePassword'](arg1, arg2);
 }
@@ -66,8 +70,8 @@ export function DeleteCommand(arg1) {
   return window['go']['main']['App']['DeleteCommand'](arg1);
 }
 
-export function DeleteFile(arg1, arg2) {
-  return window['go']['main']['App']['DeleteFile'](arg1, arg2);
+export function DeleteFiles(arg1, arg2) {
+  return window['go']['main']['App']['DeleteFiles'](arg1, arg2);
 }
 
 export function DeleteGroup(arg1) {
@@ -108,6 +112,10 @@ export function ExportBackup() {
 
 export function ExportLog(arg1) {
   return window['go']['main']['App']['ExportLog'](arg1);
+}
+
+export function Extract(arg1, arg2, arg3) {
+  return window['go']['main']['App']['Extract'](arg1, arg2, arg3);
 }
 
 export function GetSettings() {

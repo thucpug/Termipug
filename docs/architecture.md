@@ -243,10 +243,12 @@ ReadFile(sid, path string) (remote.Text, error)        // {text, crlf, stamp}; t
 SaveFile(sid, path, text string, crlf bool, stamp string) (SavedFile, error) // {stamp, changed}; changed = file đã khác stamp nên chưa ghi; stamp rỗng = ghi đè
 MakeDir(sid, dir, name string) error
 RenameFile(sid, path, name string) error               // trong cùng thư mục, không ghi đè
-DeleteFile(sid, path string) error                     // thư mục thì xóa cả bên trong
+DeleteFiles(sid string, paths []string) error          // thư mục thì xóa cả bên trong; dừng ở mục đầu tiên bị lỗi
+ChangeMode(sid string, paths []string, perm uint32, deep bool) error // perm như 0644; deep = cả bên trong, thư mục được thêm x ở chỗ có r
+Extract(sid, archive string, here bool) (string, error) // giải nén cạnh file đó: vào thư mục mới (trả tên), hoặc ngay tại chỗ và thay file trùng tên
 PrepareUploadTo(sid string, paths []string, dir string) (UploadPlan, error) // như PrepareUpload nhưng biết trước thư mục; sau đó dùng StartUpload
-Download(sid, path string) (string, error)             // hỏi nơi lưu, trả download id, chạy nền; rỗng = người dùng bấm hủy; mỗi phiên một lượt
-DownloadZip(sid, path string) (string, error)          // như Download nhưng ra một file .zip; total luôn là 0 vì không biết trước
+Download(sid string, paths []string) (string, error)   // hỏi nơi lưu, trả download id, chạy nền; rỗng = người dùng bấm hủy; mỗi phiên một lượt
+DownloadZip(sid string, paths []string) (string, error) // các mục phải cùng thư mục; như Download nhưng ra một file .zip; total luôn là 0 vì không biết trước
 CancelDownload(id string)
 PickUpload(folder bool) ([]string, error)              // hộp thoại chọn file hoặc một thư mục để tải lên
 
@@ -332,6 +334,8 @@ Sự kiện Go gửi sang giao diện:
 - Tải về dạng .zip: VPS chạy `tar -czf -` (`Session.Stream`), app đọc luồng đó và đóng thành zip trên máy này (`remote.Zip`), nên VPS không cần `zip` hay chỗ trống. Liên kết tới file và hard link được lấy thêm qua SFTP. Chỉ khi `tar` kết thúc đúng và đủ dữ liệu thì file mới có tên thật; file không đọc được thì báo tên sau khi xong.
 - Tải lên từ bảng đi cùng đường tar với kéo thả vào terminal.
 - `FileEditor.svelte` đặt `tab.unsaved` khi có thay đổi chưa lưu: phiên kết thúc thì tab ở lại với trạng thái `lost`, nối lại rồi lưu được.
+
+- Giải nén (`Extract`): mọi thứ ra `.termipug-*` trước rồi mới xếp vào chỗ, nên file nén hỏng hay hết đĩa không đổi gì. `placeFunctions` dùng chung với tải lên và không đi theo liên kết trong file nén: đi theo thì sẽ chuyển mất file ở nơi nó trỏ tới. `.zip` cần `unzip`, `python3` hoặc busybox trên VPS.
 
 ### Chia màn hình và gõ chung
 

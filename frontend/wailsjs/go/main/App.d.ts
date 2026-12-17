@@ -17,6 +17,8 @@ export function CancelGoogle():Promise<void>;
 
 export function CancelUpload(arg1:string):Promise<void>;
 
+export function ChangeMode(arg1:string,arg2:Array<string>,arg3:number,arg4:boolean):Promise<void>;
+
 export function ChangePassword(arg1:string,arg2:string):Promise<void>;
 
 export function CheckHosts(arg1:Array<string>):Promise<void>;
@@ -35,7 +37,7 @@ export function CreateVault(arg1:string,arg2:boolean):Promise<string>;
 
 export function DeleteCommand(arg1:string):Promise<void>;
 
-export function DeleteFile(arg1:string,arg2:string):Promise<void>;
+export function DeleteFiles(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function DeleteGroup(arg1:string):Promise<void>;
 
@@ -47,15 +49,17 @@ export function DeleteKnownHost(arg1:string):Promise<void>;
 
 export function DeleteTunnel(arg1:string,arg2:string):Promise<void>;
 
-export function Download(arg1:string,arg2:string):Promise<string>;
+export function Download(arg1:string,arg2:Array<string>):Promise<string>;
 
-export function DownloadZip(arg1:string,arg2:string):Promise<string>;
+export function DownloadZip(arg1:string,arg2:Array<string>):Promise<string>;
 
 export function DuplicateHost(arg1:string):Promise<main.HostView>;
 
 export function ExportBackup():Promise<void>;
 
 export function ExportLog(arg1:string):Promise<void>;
+
+export function Extract(arg1:string,arg2:string,arg3:boolean):Promise<string>;
 
 export function GetSettings():Promise<main.Settings>;
 

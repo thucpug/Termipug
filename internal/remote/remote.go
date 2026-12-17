@@ -110,6 +110,7 @@ type Entry struct {
 	Size int64  `json:"size"`
 	Mod  int64  `json:"mod"`  // Unix ms
 	Mode string `json:"mode"` // -rw-r--r--
+	Perm uint32 `json:"perm"` // the same as a number, 0644, of what a link points to
 	Odd  bool   `json:"odd"`  // the name is not UTF-8, so it cannot be asked for
 }
 
@@ -144,7 +145,7 @@ func (f *FS) List(ctx context.Context, dir string) (Listing, error) {
 	out := Listing{Dir: dir, Entries: make([]Entry, len(list))}
 	var links []int
 	for i, fi := range list {
-		out.Entries[i] = Entry{Name: fi.Name(), Kind: kindOf(fi), Size: fi.Size(), Mod: fi.ModTime().UnixMilli(), Mode: fi.Mode().String(), Odd: !utf8.ValidString(fi.Name())}
+		out.Entries[i] = Entry{Name: fi.Name(), Kind: kindOf(fi), Size: fi.Size(), Mod: fi.ModTime().UnixMilli(), Mode: fi.Mode().String(), Perm: permOf(fi), Odd: !utf8.ValidString(fi.Name())}
 		if fi.Mode()&fs.ModeSymlink != 0 {
 			out.Entries[i].Link = true
 			links = append(links, i)
@@ -153,7 +154,7 @@ func (f *FS) List(ctx context.Context, dir string) (Listing, error) {
 	_ = each(ctx, links[:min(len(links), maxEntries)], func(i int) error {
 		e := &out.Entries[i]
 		if fi, err := f.c.Stat(path.Join(dir, e.Name)); err == nil {
-			e.Kind, e.Size, e.Mod = kindOf(fi), fi.Size(), fi.ModTime().UnixMilli()
+			e.Kind, e.Size, e.Mod, e.Perm = kindOf(fi), fi.Size(), fi.ModTime().UnixMilli(), permOf(fi)
 		}
 		return nil
 	})
@@ -170,6 +171,15 @@ func (f *FS) List(ctx context.Context, dir string) (Listing, error) {
 		out.Entries, out.More = out.Entries[:maxEntries], n-maxEntries
 	}
 	return out, nil
+}
+
+const permBits = 0o7777 // with setuid, setgid and sticky
+
+func permOf(fi fs.FileInfo) uint32 {
+	if st, ok := fi.Sys().(*sftp.FileStat); ok {
+		return st.Mode & permBits
+	}
+	return uint32(fi.Mode().Perm())
 }
 
 func kindOf(fi fs.FileInfo) string {
@@ -462,10 +472,85 @@ func (f *FS) Delete(ctx context.Context, p string) error {
 	if err != nil {
 		return explain(err, p)
 	}
-	if p == "/" || path.Dir(p) == "/" && !fi.Mode().IsRegular() {
+	if isSystem(p, fi) {
 		return errors.New(i18n.T("App không xóa thư mục gốc của hệ thống như %s. Nếu chắc chắn, hãy xóa bằng lệnh trong terminal.", show(p)))
 	}
 	return f.delete(ctx, p)
+}
+
+// isSystem is true for / and what is right below it, apart from ordinary files.
+func isSystem(p string, fi fs.FileInfo) bool {
+	return p == "/" || path.Dir(p) == "/" && !fi.Mode().IsRegular()
+}
+
+// Chmod sets the permissions of p, or of what it points to. With deep, also of
+// everything in it, not following links; directories then can be entered by
+// whoever may read them, as 644 for all would lock everybody out.
+func (f *FS) Chmod(ctx context.Context, p string, perm uint32, deep bool) error {
+	p, err := clean(p)
+	if err != nil {
+		return err
+	}
+	if perm > permBits {
+		return errors.New(i18n.T("Quyền không hợp lệ. Hãy nhập số như 644 hoặc 755."))
+	}
+	if !deep {
+		return explain(f.c.Chmod(p, fs.FileMode(perm)), p)
+	}
+	if p, err = f.Real(p); err != nil {
+		return err
+	}
+	fi, err := f.c.Lstat(p)
+	if err != nil {
+		return explain(err, p)
+	}
+	if isSystem(p, fi) {
+		return errors.New(i18n.T("App không đổi quyền mọi thứ trong thư mục gốc của hệ thống như %s. Nếu chắc chắn, hãy dùng lệnh trong terminal.", show(p)))
+	}
+	return f.chmodAll(ctx, p, perm)
+}
+
+func (f *FS) chmodAll(ctx context.Context, p string, perm uint32) error {
+	fi, err := f.c.Lstat(p) // a listing may describe what a link points to
+	switch {
+	case err != nil:
+		return explain(err, p)
+	case fi.Mode().IsRegular():
+		return explain(f.c.Chmod(p, fs.FileMode(perm)), p)
+	case !fi.IsDir():
+		return nil // a link would change something elsewhere
+	}
+	own := func() error { return explain(f.c.Chmod(p, fs.FileMode(perm|perm&0o444>>2)), p) }
+	first := perm&0o400 != 0 // it may take the new mode to get in, or the old one
+	if first {
+		if err := own(); err != nil {
+			return err
+		}
+	}
+	list, err := f.readDir(ctx, p)
+	if err != nil {
+		return err
+	}
+	var files, dirs []string
+	for _, fi := range list {
+		if sub := path.Join(p, fi.Name()); fi.IsDir() {
+			dirs = append(dirs, sub)
+		} else {
+			files = append(files, sub)
+		}
+	}
+	if err := each(ctx, files, func(sub string) error { return f.chmodAll(ctx, sub, perm) }); err != nil {
+		return err
+	}
+	for _, sub := range dirs {
+		if err := f.chmodAll(ctx, sub, perm); err != nil {
+			return err
+		}
+	}
+	if !first {
+		return own()
+	}
+	return nil
 }
 
 func (f *FS) delete(ctx context.Context, p string) error {

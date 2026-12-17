@@ -384,6 +384,12 @@ func (e *scriptError) Error() string {
 		return i18n.T("User này không có quyền ghi vào %s trên VPS.", arg)
 	case "clash":
 		return i18n.T("Trên VPS đã có %s nên chưa ghi gì. Hãy thả lại để chọn ghi đè.", arg)
+	case "noread":
+		return i18n.T("Không đọc được %s trên VPS.", arg)
+	case "locked":
+		return i18n.T("%s có mật khẩu nên app không giải nén được. Hãy dùng lệnh unzip trong terminal.", arg)
+	case "nounzip":
+		return i18n.T("VPS chưa có lệnh unzip. Hãy cài gói unzip rồi thử lại, ví dụ: apt install unzip")
 	case "kind":
 		return i18n.T("Trên VPS đã có %s nhưng bên là file, bên là thư mục nên không ghi đè được.", arg)
 	}
@@ -538,14 +544,16 @@ rm -rf "$T"
 exit 1
 `
 
-// finishScript moves everything from $T/f to $D, after looking for what could
-// stop it halfway. Folders that exist are merged. The rename into place happens
+// placeFunctions move things from $T/f to $D: ck looks for what could stop it
+// halfway, pl does it. A link in $T/f is moved as it is: following it would move
+// things that are not from here. Folders that exist are merged. The rename into place happens
 // inside one directory, because a folder in $D can be on another disk, where mv
 // copies. A replaced file gives its mode and owner to the new one.
-const finishScript = `
+const placeFunctions = `
 S=$T/f
+own() { [ -d "$1" ] && [ ! -L "$1" ]; }
 ck() {
-  if [ -d "$S/$1" ]; then
+  if own "$S/$1"; then
     if [ -d "$D/$1" ]; then
       [ -w "$D/$1" ] || bad denied "$D/$1"
       for k in "$S/$1"/* "$S/$1"/.[!.]* "$S/$1"/..?*; do
@@ -557,13 +565,13 @@ ck() {
   fi
 }
 pl() {
-  if [ -d "$S/$1" ] && [ -d "$D/$1" ]; then
+  if own "$S/$1" && [ -d "$D/$1" ]; then
     for k in "$S/$1"/* "$S/$1"/.[!.]* "$S/$1"/..?*; do
       if ex "$k"; then pl "${k#"$S/"}"; fi
     done
     return 0
   fi
-  if ex "$D/$1" && m=$(stat -L -c '%a %u:%g' "$D/$1" 2>/dev/null); then
+  if [ ! -L "$S/$1" ] && ex "$D/$1" && m=$(stat -L -c '%a %u:%g' "$D/$1" 2>/dev/null); then
     chmod "${m% *}" "$S/$1" 2>/dev/null
     chown "${m#* }" "$S/$1" 2>/dev/null
   fi
@@ -572,6 +580,9 @@ pl() {
   rm -rf "$t"
   exit 1
 }
+`
+
+const finishScript = placeFunctions + `
 for n in @names@; do
   if [ "$O" = 0 ] && ex "$D/$n"; then bad clash "$n"; fi
   ck "$n"

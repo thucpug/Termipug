@@ -301,6 +301,8 @@ export interface RemoteEntry {
   size: number;
   mod: number;
   mode: string;
+  /** The permissions as a number. */
+  perm: number;
   /** Not UTF-8, so it can only be shown. */
   odd: boolean;
 }
@@ -437,12 +439,16 @@ export interface GoApp {
   SaveFile(sid: string, path: string, text: string, crlf: boolean, stamp: string): Promise<SavedFile>;
   MakeDir(sid: string, dir: string, name: string): Promise<void>;
   RenameFile(sid: string, path: string, name: string): Promise<void>;
-  DeleteFile(sid: string, path: string): Promise<void>;
+  DeleteFiles(sid: string, paths: string[]): Promise<void>;
+  /** deep: also everything inside. */
+  ChangeMode(sid: string, paths: string[], perm: number, deep: boolean): Promise<void>;
+  /** Unpacks next to the archive: into a new folder, whose name is returned, or right there. */
+  Extract(sid: string, path: string, here: boolean): Promise<string>;
   PrepareUploadTo(sid: string, paths: string[], dir: string): Promise<UploadPlan>;
   /** Asks where to save; empty when that was cancelled. Goes on as download:state events. */
-  Download(sid: string, path: string): Promise<string>;
-  /** Like Download, into one zip file. Its total stays 0: nobody knows it before. */
-  DownloadZip(sid: string, path: string): Promise<string>;
+  Download(sid: string, paths: string[]): Promise<string>;
+  /** Like Download, into one zip file. Its total stays 0: nobody knows it before. Several paths have to be in one directory. */
+  DownloadZip(sid: string, paths: string[]): Promise<string>;
   CancelDownload(id: string): Promise<void>;
   /** Asks for files, or for one folder; empty when that was cancelled. */
   PickUpload(folder: boolean): Promise<string[]>;

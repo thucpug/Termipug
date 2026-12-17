@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -57,12 +58,12 @@ func (z *zipNames) local(p string) string {
 	return n
 }
 
-// Zip makes the zip file dest out of r, a gzipped tar of the file or directory
-// real as "./base". In the zip it is called name. The tar has only the targets of
-// links; files they lead to are fetched one by one, links to directories are
+// Zip makes the zip file dest out of r, a gzipped tar of files and directories in
+// dir, which has no links in its path. roots has their names there, as "./name" in
+// the tar, and those they get in the zip. The tar has only the targets of links; files they lead to are fetched one by one, links to directories are
 // left out. dest gets its name once it is complete, so done has to say whether r
 // came from a command that did its work.
-func (f *FS) Zip(ctx context.Context, r io.Reader, real, name, dest string, done func() error, report func(Progress)) error {
+func (f *FS) Zip(ctx context.Context, r io.Reader, dir string, roots map[string]string, dest string, done func() error, report func(Progress)) error {
 	out, err := os.CreateTemp(filepath.Dir(dest), tempPrefix+"*")
 	if err != nil {
 		return here(err)
@@ -72,8 +73,7 @@ func (f *FS) Zip(ctx context.Context, r io.Reader, real, name, dest string, done
 	local := &localWriter{w: out}
 	zw := zip.NewWriter(local)
 
-	base := path.Base(real)
-	names := &zipNames{names: map[string]string{base: name}, used: map[string]map[string]bool{}}
+	names := &zipNames{names: maps.Clone(roots), used: map[string]map[string]bool{}}
 	var p Progress
 	add := func(from string, mod time.Time, r io.Reader) error {
 		to := names.local(from)
@@ -95,7 +95,7 @@ func (f *FS) Zip(ctx context.Context, r io.Reader, real, name, dest string, done
 	var links []string
 	err = untar(r, func(h *tar.Header, r io.Reader) error {
 		from := path.Clean("/" + h.Name)[1:]
-		if from != base && !strings.HasPrefix(from, base+"/") {
+		if top, _, _ := strings.Cut(from, "/"); roots[top] == "" {
 			return nil // not asked for
 		}
 		switch h.Typeflag {
@@ -125,7 +125,7 @@ func (f *FS) Zip(ctx context.Context, r io.Reader, real, name, dest string, done
 	}
 
 	for _, from := range links {
-		at := path.Join(path.Dir(real), from)
+		at := path.Join(dir, from)
 		fi, err := f.c.Stat(at)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
 			return explain(err, at)

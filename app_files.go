@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -164,12 +167,32 @@ func (a *App) RenameFile(sid, path, name string) error {
 	})
 }
 
-// DeleteFile removes a file, or a directory with everything in it.
-func (a *App) DeleteFile(sid, path string) error {
+// DeleteFiles removes files, and directories with everything in them. It stops
+// at the first that cannot be removed.
+func (a *App) DeleteFiles(sid string, paths []string) error {
 	return a.changeFiles(sid, func(ctx context.Context, ls *liveSession, f *remote.FS) error {
-		err := f.Delete(ctx, path)
-		a.fileEvent(i18n.T("Xóa trên %s", ls.hostName()), path, err)
-		return err
+		for _, p := range paths {
+			err := f.Delete(ctx, p)
+			a.fileEvent(i18n.T("Xóa trên %s", ls.hostName()), p, err)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ChangeMode sets permissions such as 0644, with deep also of everything inside.
+func (a *App) ChangeMode(sid string, paths []string, perm uint32, deep bool) error {
+	return a.changeFiles(sid, func(ctx context.Context, ls *liveSession, f *remote.FS) error {
+		for _, p := range paths {
+			err := f.Chmod(ctx, p, perm, deep)
+			a.fileEvent(i18n.T("Đổi quyền trên %s", ls.hostName()), fmt.Sprintf("%o %s", perm, p), err)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -204,35 +227,63 @@ func (a *App) PrepareUploadTo(sid string, paths []string, dir string) (UploadPla
 	})
 }
 
-// Download asks where to save a file or folder and fetches it in the
+// Download asks where to save files and folders and fetches them in the
 // background; download:state events tell how it goes. The id is empty when the
 // user cancelled the dialog.
-func (a *App) Download(sid, from string) (string, error) {
-	kind, err := a.remoteKind(sid, from)
+func (a *App) Download(sid string, paths []string) (string, error) {
+	if len(paths) == 0 {
+		return "", errNothingChosen
+	}
+	kind, err := a.remoteKind(sid, paths[0])
 	if err != nil {
 		return "", err
 	}
-	name := remote.LocalName(path.Base(from), map[string]bool{})
-	var dest string
-	if kind == "dir" {
-		dest, err = a.ask.folder(i18n.T("Chọn nơi lưu thư mục %s", name))
-		if dest != "" {
-			dest = remote.NewPath(dest, name)
+	used := map[string]bool{}
+	name := remote.LocalName(path.Base(paths[0]), map[string]bool{})
+	if len(paths) == 1 && kind != "dir" {
+		dest, err := a.ask.save(i18n.T("Tải %s về máy này", name), name)
+		if err != nil || dest == "" {
+			return "", err
 		}
-	} else {
-		dest, err = a.ask.save(i18n.T("Tải %s về máy này", name), name)
+		return a.startDownload(sid, paths[0], dest, i18n.T("Đang đếm file trên VPS"), func(ctx context.Context, _ *sshx.Session, f *remote.FS, report func(remote.Progress)) (string, error) {
+			plan, err := f.Scan(ctx, paths[0])
+			if err == nil {
+				err = f.Fetch(ctx, plan, dest, report)
+			}
+			return "", err
+		})
 	}
-	if err != nil || dest == "" {
+
+	title := i18n.T("Chọn nơi lưu thư mục %s", name)
+	if len(paths) > 1 {
+		title = i18n.T("Chọn nơi lưu %d mục", len(paths))
+	}
+	dir, err := a.ask.folder(title)
+	if err != nil || dir == "" {
 		return "", err
 	}
-	return a.startDownload(sid, from, dest, i18n.T("Đang đếm file trên VPS"), func(ctx context.Context, _ *sshx.Session, f *remote.FS, report func(remote.Progress)) (string, error) {
-		plan, err := f.Scan(ctx, from)
-		if err == nil {
-			err = f.Fetch(ctx, plan, dest, report)
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = remote.FreeName(dir, path.Base(p), used)
+	}
+	dest := dir
+	if len(paths) == 1 {
+		dest = filepath.Join(dir, names[0])
+	}
+	return a.startDownload(sid, strings.Join(paths, ", "), dest, i18n.T("Đang đếm file trên VPS"), func(ctx context.Context, _ *sshx.Session, f *remote.FS, report func(remote.Progress)) (string, error) {
+		var all remote.Plan
+		for i, p := range paths {
+			plan, err := f.Scan(ctx, p)
+			if err != nil {
+				return "", err
+			}
+			all.Add(plan, names[i])
 		}
-		return "", err
+		return "", f.Fetch(ctx, all, dir, report)
 	})
 }
+
+var errNothingChosen = i18n.Error("Hãy chọn ít nhất một file hoặc thư mục.")
 
 func (a *App) remoteKind(sid, p string) (string, error) {
 	return withFiles(a, sid, filesTimeout, func(_ context.Context, _ *liveSession, _ *sshx.Session, f *remote.FS) (string, error) {
@@ -242,12 +293,23 @@ func (a *App) remoteKind(sid, p string) (string, error) {
 
 // DownloadZip is Download into one zip file. The VPS packs with tar and sends
 // that as one stream, which is much quicker than many small files; the zip is
-// made on this computer, so the VPS needs no zip and no room for it.
-func (a *App) DownloadZip(sid, from string) (string, error) {
-	if _, err := a.remoteKind(sid, from); err != nil {
+// made on this computer, so the VPS needs no zip and no room for it. Several
+// paths have to be in the same directory.
+func (a *App) DownloadZip(sid string, paths []string) (string, error) {
+	if len(paths) == 0 {
+		return "", errNothingChosen
+	}
+	if _, err := a.remoteKind(sid, paths[0]); err != nil {
 		return "", err
 	}
+	from := path.Clean(paths[0])
+	if len(paths) > 1 {
+		from = path.Dir(from)
+	}
 	name := remote.LocalName(path.Base(from), map[string]bool{})
+	if from == "/" {
+		name = "vps"
+	}
 	dest, err := a.ask.save(i18n.T("Tải %s về dạng zip", name), name+".zip")
 	if err != nil || dest == "" {
 		return "", err
@@ -255,28 +317,53 @@ func (a *App) DownloadZip(sid, from string) (string, error) {
 	if !strings.EqualFold(filepath.Ext(dest), ".zip") {
 		dest = remote.NewPath(filepath.Dir(dest), filepath.Base(dest)+".zip") // nobody was asked about this name
 	}
-	return a.startDownload(sid, from, dest, i18n.T("VPS đang nén"), func(ctx context.Context, sess *sshx.Session, f *remote.FS, report func(remote.Progress)) (string, error) {
-		return zipFrom(ctx, sess, f, from, name, dest, report)
+	return a.startDownload(sid, strings.Join(paths, ", "), dest, i18n.T("VPS đang nén"), func(ctx context.Context, sess *sshx.Session, f *remote.FS, report func(remote.Progress)) (string, error) {
+		return zipFrom(ctx, sess, f, paths, dest, report)
 	})
 }
 
-// packScript sends what is in $D/$N. Names never are on the command line.
+// packScript sends what is in $D. Names never are on the command line.
 const packScript = `LC_ALL=C; export LC_ALL
-D=@dir@ N=@name@
+D=@dir@
 printf '\0termipug\0'
 cd "$D" || exit 3
-exec tar -czf - "./$N"
+exec tar -czf - @names@
 `
 
-func zipFrom(ctx context.Context, sess *sshx.Session, f *remote.FS, from, name, dest string, report func(remote.Progress)) (string, error) {
-	real, err := f.Real(from)
+// zipRoots finds the directory of paths and what they are to be called in the
+// zip. One alone may be a link: then it is what that points to, with its name.
+func zipRoots(f *remote.FS, paths []string) (dir string, roots map[string]string, err error) {
+	if len(paths) == 1 {
+		real, err := f.Real(paths[0])
+		if err != nil {
+			return "", nil, err
+		}
+		if real == "/" {
+			return "", nil, errors.New(i18n.T("Không nén cả ổ đĩa của VPS. Hãy chọn một thư mục bên trong."))
+		}
+		return path.Dir(real), map[string]string{path.Base(real): remote.LocalName(path.Base(paths[0]), map[string]bool{})}, nil
+	}
+	if dir, err = f.Real(path.Dir(path.Clean(paths[0]))); err != nil {
+		return "", nil, err
+	}
+	used := map[string]bool{}
+	roots = map[string]string{}
+	for _, p := range paths {
+		roots[path.Base(p)] = remote.LocalName(path.Base(p), used)
+	}
+	return dir, roots, nil
+}
+
+func zipFrom(ctx context.Context, sess *sshx.Session, f *remote.FS, paths []string, dest string, report func(remote.Progress)) (string, error) {
+	dir, roots, err := zipRoots(f, paths)
 	if err != nil {
 		return "", err
 	}
-	if real == "/" {
-		return "", errors.New(i18n.T("Không nén cả ổ đĩa của VPS. Hãy chọn một thư mục bên trong."))
+	var names []string
+	for _, n := range slices.Sorted(maps.Keys(roots)) {
+		names = append(names, "./"+n)
 	}
-	script := strings.NewReplacer("@dir@", shq(path.Dir(real)), "@name@", shq(path.Base(real))).Replace(packScript)
+	script := strings.NewReplacer("@dir@", shq(dir), "@names@", shqAll(names)).Replace(packScript)
 	running, stop := context.WithCancel(ctx)
 	st, err := sess.Stream(running, scriptCommand(script), strings.NewReader(script))
 	if err != nil {
@@ -303,7 +390,7 @@ func zipFrom(ctx context.Context, sess *sshx.Session, f *remote.FS, from, name, 
 		return "", errors.New(i18n.T("VPS này không cho chạy lệnh nên không nén được. Hãy tải về cả thư mục."))
 	}
 	files := 0
-	err = f.Zip(ctx, r, real, name, dest, func() error {
+	err = f.Zip(ctx, r, dir, roots, dest, func() error {
 		if err := wait(); err != nil {
 			return err
 		}
@@ -409,6 +496,103 @@ func (a *App) startDownload(sid, from, dest, first string, work func(ctx context
 		a.emit("download:state", st)
 	}()
 	return u.id, nil
+}
+
+// ---- archives ----
+
+// archives says how each kind is unpacked from $A into the current directory.
+// tar reads standard input, as it would take a colon in a name for another
+// computer. unzip gets a plain name, because it looks for * and [ in it.
+var archives = []struct{ ext, cmd string }{
+	{".zip", "z"},
+	{".tar.gz", `tar -xzof - <"$A"`}, {".tgz", `tar -xzof - <"$A"`},
+	{".tar.bz2", `tar -xjof - <"$A"`}, {".tbz2", `tar -xjof - <"$A"`},
+	{".tar.xz", `tar -xJof - <"$A"`}, {".txz", `tar -xJof - <"$A"`},
+	{".tar", `tar -xof - <"$A"`},
+}
+
+func archiveOf(name string) (stem, cmd string) {
+	for _, k := range archives {
+		if n := len(name) - len(k.ext); n > 0 && strings.EqualFold(name[n:], k.ext) {
+			return name[:n], k.cmd
+		}
+	}
+	return "", ""
+}
+
+// extractScript unpacks into the hidden directory $T first, so a broken archive
+// or a full disk changes nothing. The trap also runs after bad.
+const extractScript = `
+A=@archive@ N=@name@
+cd "$D" 2>/dev/null || bad nodir "$D"
+[ -w "$D" ] || bad denied "$D"
+[ -r "$A" ] || bad noread "$A"
+trap 'cd /; rm -rf "$T"' EXIT
+mkdir "$T" && chmod 700 "$T" && mkdir "$T/f" && ln -s "$A" "$T/a.zip" && cd "$T/f" || exit 1
+z() {
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o ../a.zip </dev/null; r=$?
+    [ "$r" = 82 ] && bad locked "$A"
+    [ "$r" -le 1 ]
+  elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -e ../a.zip .
+  elif busybox unzip --help >/dev/null 2>&1; then busybox unzip -q -o ../a.zip </dev/null
+  else bad nounzip ""
+  fi
+}
+@unpack@ || exit 1
+cd "$T"
+all() { for k in "$T/f"/* "$T/f"/.[!.]* "$T/f"/..?*; do if ex "$k"; then "$1" "${k#"$T/f/"}"; fi; done; }
+`
+
+// Into a new folder $N. An archive with a single folder in it gives that one.
+const extractNew = `
+ex "$D/$N" && bad clash "$N"
+c=0 o=
+one() { c=$((c+1)); o=$1; }
+all one
+if [ "$c" = 1 ] && [ -d "$T/f/$o" ] && [ ! -L "$T/f/$o" ]; then mv "$T/f/$o" "$D/$N"; else mv "$T/f" "$D/$N"; fi || exit 1
+exit 0
+`
+
+// Extract unpacks an archive on the VPS, next to it: into a new folder whose name
+// is returned, or right there, replacing files of the same names.
+func (a *App) Extract(sid, archive string, here bool) (string, error) {
+	stem, cmd := archiveOf(path.Base(archive))
+	if cmd == "" {
+		return "", errors.New(i18n.T("App chỉ giải nén được file .zip, .tar, .tar.gz, .tar.bz2 và .tar.xz."))
+	}
+	return withFiles(a, sid, time.Hour, func(ctx context.Context, ls *liveSession, sess *sshx.Session, f *remote.FS) (string, error) {
+		name := ""
+		if !here {
+			names := []string{stem}
+			for i := 2; i <= 100; i++ {
+				names = append(names, fmt.Sprintf("%s (%d)", stem, i))
+			}
+			have, err := f.Existing(ctx, path.Dir(archive), names)
+			if err != nil {
+				return "", err
+			}
+			i := slices.IndexFunc(names, func(n string) bool { return !slices.Contains(have, n) })
+			name = names[max(i, 0)]
+		}
+		err := extract(ctx, sess, archive, name, cmd)
+		a.fileEvent(i18n.T("Giải nén trên %s", ls.hostName()), archive, err)
+		return name, err
+	})
+}
+
+func extract(ctx context.Context, s execer, archive, name, cmd string) error {
+	t := transfer{u: &upload{id: model.NewID()}, dir: path.Dir(archive), overwrite: true}
+	last := extractNew
+	if name == "" {
+		last = placeFunctions + "\nall ck\nall pl\nexit 0\n"
+	}
+	body := strings.NewReplacer("@archive@", shq(archive), "@name@", shq(name), "@unpack@", cmd).Replace(extractScript)
+	_, err := runScript(ctx, s, t.script(body+last), nil)
+	if err == errLost {
+		return errors.New(i18n.T("Mất kết nối khi đang giải nén. Hãy xem lại thư mục trên VPS sau khi kết nối lại."))
+	}
+	return err
 }
 
 // PickUpload asks for files, or for a folder, to upload. Empty when the user

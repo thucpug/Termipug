@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -23,6 +25,15 @@ type server struct {
 	room     atomic.Int64 // bytes left on the disk
 	names    []string     // extra names in every listing
 	openedRW atomic.Int32
+	modes    sync.Map // path to the last permissions set
+}
+
+func (s *server) Filecmd(r *sftp.Request) error {
+	if r.Method == "Setstat" && r.AttrFlags().Permissions {
+		s.modes.Store(r.Filepath, r.Attributes().Mode)
+		return nil
+	}
+	return s.Handlers.FileCmd.Filecmd(r)
 }
 
 func (s *server) Filewrite(r *sftp.Request) (io.WriterAt, error) {
@@ -83,13 +94,17 @@ func (s *server) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	return l, err
 }
 
+func (s *server) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
+	return s.Handlers.FileList.(sftp.LstatFileLister).Lstat(r)
+}
+
 func start(t *testing.T) (*FS, *sftp.Client, *server) {
 	t.Helper()
 	s := &server{Handlers: sftp.InMemHandler()}
 	s.room.Store(1 << 40)
 	dial := func() net.Conn {
 		a, b := net.Pipe()
-		srv := sftp.NewRequestServer(b, sftp.Handlers{FileGet: s.FileGet, FilePut: s, FileCmd: s.FileCmd, FileList: s})
+		srv := sftp.NewRequestServer(b, sftp.Handlers{FileGet: s.FileGet, FilePut: s, FileCmd: s, FileList: s})
 		go func() { _ = srv.Serve() }()
 		t.Cleanup(func() { a.Close(); b.Close() })
 		return a
@@ -420,5 +435,38 @@ func TestDownloadStops(t *testing.T) {
 	}
 	if l, _ := os.ReadDir(filepath.Dir(dest)); len(l) != 1 {
 		t.Fatalf("left behind: %v", l)
+	}
+}
+
+func TestChmod(t *testing.T) {
+	f, c, s := start(t)
+	put(t, c, "/srv/app/run.sh", "")
+	put(t, c, "/srv/app/sub/x", "")
+	put(t, c, "/srv/other", "")
+	_ = c.Symlink("/srv/other", "/srv/app/link")
+	modes := func() string {
+		var out []string
+		s.modes.Range(func(k, v any) bool { out = append(out, fmt.Sprintf("%s=%o", k, v.(uint32)&0o7777)); return true })
+		s.modes.Clear()
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	modes()
+	if err := f.Chmod(t.Context(), "/srv/app/run.sh", 0o4755, false); err != nil || modes() != "/srv/app/run.sh=4755" {
+		t.Fatal(err)
+	}
+	if err := f.Chmod(t.Context(), "/srv/app", 0o640, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := modes(); got != "/srv/app/run.sh=640 /srv/app/sub/x=640 /srv/app/sub=750 /srv/app=750" {
+		t.Fatal(got)
+	}
+	for _, p := range []string{"/", "/srv", "srv/app"} {
+		if f.Chmod(t.Context(), p, 0o777, true) == nil {
+			t.Errorf("%s changed", p)
+		}
+	}
+	if f.Chmod(t.Context(), "/srv/other", 0o10000, false) == nil || modes() != "" {
+		t.Error("impossible mode")
 	}
 }

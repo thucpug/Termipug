@@ -630,7 +630,7 @@ const app: GoApp = {
       .filter(([p]) => p !== '/' && p.startsWith(pre) && !p.slice(pre.length).includes('/'))
       .map(([p, text]): RemoteEntry => ({
         name: p.slice(pre.length), kind: text === null ? 'dir' : 'file', link: p.includes('sites-enabled/'), size: text?.length ?? 0,
-        mod: daysAgo(3, 9, 12), mode: text === null ? 'drwxr-xr-x' : '-rw-r--r--', odd: false,
+        mod: daysAgo(3, 9, 12), mode: text === null ? 'drwxr-xr-x' : '-rw-r--r--', perm: text === null ? 0o755 : 0o644, odd: false,
       }))
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
     return { dir: d, entries, more: 0 };
@@ -653,9 +653,16 @@ const app: GoApp = {
     files[to] = files[path];
     delete files[path];
   },
-  DeleteFile: async (_sid, path) => void delete files[path],
+  DeleteFiles: async (_sid, paths) => paths.forEach((p) => delete files[p]),
+  ChangeMode: async (_sid, _paths, perm) => (perm === 0 ? fail('User đang đăng nhập không có quyền với /etc/nginx.') : undefined),
+  Extract: async (_sid, path, here) => {
+    await wait(900);
+    if (here) return '';
+    files[path.replace('.tar.gz', '')] = null;
+    return baseName(path).replace(/.*\//, '').replace('.tar.gz', '');
+  },
   PrepareUploadTo: async (sid, paths, dir) => ({ ...(await app.PrepareUpload(sid, paths)), dir, guessed: false }),
-  Download: async (sid, path) => {
+  Download: async (sid, [path]) => {
     const id = `d${Date.now()}`;
     void (async () => {
       for (let i = 0; i <= 20; i++) {
@@ -667,7 +674,7 @@ const app: GoApp = {
     })();
     return id;
   },
-  DownloadZip: async (sid, path) => {
+  DownloadZip: async (sid, [path]) => {
     const id = `z${Date.now()}`;
     void (async () => {
       const e = { id, sid, total: 0, message: '' };

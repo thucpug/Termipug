@@ -40,6 +40,18 @@ type Plan struct {
 	items   []item
 }
 
+// Add puts another plan into p, as name in the destination.
+func (p *Plan) Add(q Plan, name string) {
+	p.Dir = true
+	p.Files += q.Files
+	p.Bytes += q.Bytes
+	p.Skipped += q.Skipped
+	for _, it := range q.items {
+		it.local = filepath.Join(name, it.local)
+		p.items = append(p.items, it)
+	}
+}
+
 type Progress struct {
 	Name      string // the file started last
 	Done      int64  // bytes
@@ -245,6 +257,18 @@ func LocalName(name string, used map[string]bool) string {
 	}
 	used[strings.ToLower(name)] = true
 	return name
+}
+
+// FreeName is LocalName for something new in dir, which exists.
+func FreeName(dir, name string, used map[string]bool) string {
+	for {
+		name = LocalName(name, used)
+		p := NewPath(dir, name)
+		if free := filepath.Base(p); free == name || !used[strings.ToLower(free)] {
+			used[strings.ToLower(free)] = true
+			return free
+		}
+	}
 }
 
 // NewPath returns dir/name, or dir/name (2) and so on when that exists.

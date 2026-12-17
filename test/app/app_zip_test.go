@@ -81,7 +81,7 @@ func TestDownloadZip(t *testing.T) {
 		a.ask.save = func(_, name string) (string, error) { return filepath.Join(dir, name), nil }
 		get := func(name string) (uploadState, string) {
 			t.Helper()
-			id, err := a.DownloadZip(sid, sh.dir+"/"+name)
+			id, err := a.DownloadZip(sid, []string{sh.dir + "/" + name})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,10 +115,10 @@ func TestDownloadZip(t *testing.T) {
 			t.Errorf("%+v", st)
 		}
 
-		if _, err := a.DownloadZip(sid, sh.dir+"/khong-co"); err == nil || !strings.Contains(err.Error(), "khong-co") {
+		if _, err := a.DownloadZip(sid, []string{sh.dir + "/khong-co"}); err == nil || !strings.Contains(err.Error(), "khong-co") {
 			t.Error(err)
 		}
-		if id, err := a.DownloadZip(sid, "/"); err == nil {
+		if id, err := a.DownloadZip(sid, []string{"/"}); err == nil {
 			if st := r.waitDownload(t, id); st.State != "error" {
 				t.Errorf("%+v", st)
 			}
@@ -158,7 +158,7 @@ func TestZipCutOff(t *testing.T) {
 				}
 				dir := t.TempDir()
 				a.ask.save = func(_, name string) (string, error) { return filepath.Join(dir, name), nil }
-				id, err := a.DownloadZip(sid, sh.dir+"/app")
+				id, err := a.DownloadZip(sid, []string{sh.dir + "/app"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -184,7 +184,7 @@ func TestZipCancel(t *testing.T) {
 		}
 		dir := t.TempDir()
 		a.ask.save = func(_, name string) (string, error) { return filepath.Join(dir, name), nil }
-		id, err := a.DownloadZip(sid, sh.dir+"/app")
+		id, err := a.DownloadZip(sid, []string{sh.dir + "/app"})
 		if err != nil {
 			t.Fatal(err)
 		}

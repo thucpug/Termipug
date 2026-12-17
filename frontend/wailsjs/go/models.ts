@@ -684,6 +684,7 @@ export namespace remote {
 	    size: number;
 	    mod: number;
 	    mode: string;
+	    perm: number;
 	    odd: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -698,6 +699,7 @@ export namespace remote {
 	        this.size = source["size"];
 	        this.mod = source["mod"];
 	        this.mode = source["mode"];
+	        this.perm = source["perm"];
 	        this.odd = source["odd"];
 	    }
 	}
