@@ -11,7 +11,8 @@
 
   // Files dropped on a terminal: the hint while dragging, the question when
   // something needs a decision, and the progress above the footer.
-  let { tab }: { tab: Tab } = $props();
+  // filesDir is the directory shown in the file panel, where files can be dropped too.
+  let { tab, filesDir = '' }: { tab: Tab; filesDir?: string } = $props();
 
   let ask = $state.raw<{ paths: string[]; plan: UploadPlan } | null>(null);
   let checking = $state(false);
@@ -25,6 +26,7 @@
   const SHOWN = 8;
 
   $effect(() => takeDrops(tab.key, (paths) => void dropped(paths)));
+  $effect(() => takeDrops(`${tab.key}:files`, (paths) => void dropped(paths, filesDir)));
   $effect(() => on('upload:state', (e) => e.sid === tab.sid && progress(e)));
 
   // Good news leaves by itself, errors stay.
@@ -34,7 +36,7 @@
     return () => clearTimeout(timer);
   });
 
-  async function dropped(paths: string[]) {
+  async function dropped(paths: string[], to = '') {
     if (tab.state !== 'open') return toast(() => t('{0} chưa kết nối nên chưa tải lên được.', tab.title));
     if (tab.hostId.startsWith('wsl:')) return tab.paste?.(paths.map((p) => shellQuote(toWslPath(p))).join(' ') + ' '); // it can read them where they are
     if (checking || running || ask) return toast(() => t('Đang tải lên. Đợi xong rồi thả tiếp.'));
@@ -42,7 +44,7 @@
     error = '';
     up = null;
     try {
-      const plan = await api.PrepareUpload(tab.sid, paths);
+      const plan = await (to ? api.PrepareUploadTo(tab.sid, paths, to) : api.PrepareUpload(tab.sid, paths));
       if (plan.writable && !plan.guessed && !plan.existing.length) await start(paths, plan, false);
       else ask = { paths, plan };
     } catch (e) {

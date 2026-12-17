@@ -130,7 +130,7 @@ func (a *App) StartUpload(sid string, paths []string, dir string, overwrite bool
 	go func() {
 		defer cancel()
 		t := transfer{u: u, sess: sess, dir: dir, names: names, overwrite: overwrite}
-		stop := a.reportUpload(u)
+		stop := a.reportTransfer("upload:state", u)
 		err := t.run(ctx, paths)
 		stop()
 
@@ -194,9 +194,9 @@ func (a *App) connectedSession(sid string) (*liveSession, *attempt, *sshx.Sessio
 	return ls, at, s, nil
 }
 
-// reportUpload sends the progress ten times a second until the returned
+// reportTransfer sends the progress ten times a second until the returned
 // function is called; nothing is sent after that returns.
-func (a *App) reportUpload(u *upload) (stop func()) {
+func (a *App) reportTransfer(event string, u *upload) (stop func()) {
 	quit := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -208,7 +208,7 @@ func (a *App) reportUpload(u *upload) (stop func()) {
 			st := u.st
 			u.mu.Unlock()
 			if st != last {
-				a.emit("upload:state", st)
+				a.emit(event, st)
 				last = st
 			}
 			select {
@@ -390,6 +390,11 @@ func (e *scriptError) Error() string {
 	return i18n.T("VPS trả lời không đúng.")
 }
 
+// scriptCommand is the command line that runs script from its standard input.
+func scriptCommand(script string) string {
+	return fmt.Sprintf(`sh -c 'eval "$(dd bs=1 count=%d 2>/dev/null)"'`, len(script))
+}
+
 // runScript runs script with sh and gives it data as standard input. The
 // command line holds nothing but a byte count, whatever the login shell is: sh
 // reads the script itself, with every name in it, from the same input first. dd
@@ -400,7 +405,7 @@ func runScript(ctx context.Context, s execer, script string, data io.Reader) (st
 	if data != nil {
 		in = io.MultiReader(in, data)
 	}
-	out, err := s.Exec(ctx, fmt.Sprintf(`sh -c 'eval "$(dd bs=1 count=%d 2>/dev/null)"'`, len(script)), in)
+	out, err := s.Exec(ctx, scriptCommand(script), in)
 	_, text, ran := strings.Cut(string(out), outputMark)
 	switch {
 	case err == nil && !ran:

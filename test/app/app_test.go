@@ -39,6 +39,7 @@ type sshServer struct {
 	conns  []net.Conn
 	pty    string                                  // "cols x rows" of the last terminal
 	exec   func(cmd string, ch ssh.Channel) uint32 // nil: every command prints os-release
+	sftp   func(ch ssh.Channel)                    // nil: refused
 }
 
 func newSigner(t *testing.T) ssh.Signer {
@@ -111,8 +112,12 @@ func (s *sshServer) serve(c net.Conn, signer ssh.Signer, os string) {
 		}
 		go func() {
 			for r := range creqs {
-				_ = r.Reply(true, nil)
+				_ = r.Reply(r.Type != "subsystem" || s.sftp != nil, nil)
 				switch r.Type {
+				case "subsystem":
+					if s.sftp != nil {
+						go func() { s.sftp(ch); ch.Close() }()
+					}
 				case "pty-req":
 					var p struct {
 						Term       string
@@ -154,6 +159,7 @@ type recorder struct {
 	states []sessionState
 	out    bytes.Buffer
 	ups    []uploadState
+	downs  []uploadState
 }
 
 func (r *recorder) emit(name string, data ...any) {
@@ -164,6 +170,8 @@ func (r *recorder) emit(name string, data ...any) {
 		r.states = append(r.states, data[0].(sessionState))
 	case "upload:state":
 		r.ups = append(r.ups, data[0].(uploadState))
+	case "download:state":
+		r.downs = append(r.downs, data[0].(uploadState))
 	case "session:data":
 		b, _ := base64.StdEncoding.DecodeString(data[0].(sessionData).B64)
 		r.out.Write(b)

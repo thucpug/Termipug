@@ -37,7 +37,7 @@
 
   // App shortcuts. Capture phase, so they win over xterm; Ctrl+W stays with the shell.
   function onKey(e: KeyboardEvent) {
-    if (app.phase !== 'open' || e.isComposing) return;
+    if (app.phase !== 'open' || e.isComposing || document.querySelector('dialog[open]')) return;
     if (e.ctrlKey && !e.altKey && e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();

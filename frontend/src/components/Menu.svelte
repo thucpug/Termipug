@@ -17,7 +17,7 @@
   import Icon from './Icon.svelte';
 
   // The ⋯ button and its popup menu. Arrow keys move, Esc closes and returns focus.
-  let { label, items, size = 34 }: { label: string; items: MenuItem[]; size?: number } = $props();
+  let { label, items, size = 34, icon = '' }: { label: string; items: MenuItem[]; size?: number; icon?: string } = $props();
 
   let open = $state(false);
   let stack = $state<number[]>([]); // positions of the opened submenus
@@ -92,13 +92,14 @@
     class="ghost more"
     type="button"
     aria-label={label}
+    title={icon ? label : undefined}
     aria-haspopup="menu"
     aria-expanded={open}
     style:width="{size}px"
     style:height="{size}px"
     onclick={() => (open ? hide() : show())}
   >
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>
+    {#if icon}<Icon name={icon} size={16} />{:else}<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9" /><circle cx="12" cy="12" r="1.9" /><circle cx="19" cy="12" r="1.9" /></svg>{/if}
   </button>
   {#if open}
     <div bind:this={box} class="menu" class:up role="menu" aria-label={label} tabindex="-1" onkeydown={onkey}>

@@ -18,6 +18,10 @@ export function AutoReconnect(arg1) {
   return window['go']['main']['App']['AutoReconnect'](arg1);
 }
 
+export function CancelDownload(arg1) {
+  return window['go']['main']['App']['CancelDownload'](arg1);
+}
+
 export function CancelGoogle() {
   return window['go']['main']['App']['CancelGoogle']();
 }
@@ -62,6 +66,10 @@ export function DeleteCommand(arg1) {
   return window['go']['main']['App']['DeleteCommand'](arg1);
 }
 
+export function DeleteFile(arg1, arg2) {
+  return window['go']['main']['App']['DeleteFile'](arg1, arg2);
+}
+
 export function DeleteGroup(arg1) {
   return window['go']['main']['App']['DeleteGroup'](arg1);
 }
@@ -76,6 +84,14 @@ export function DeleteKey(arg1) {
 
 export function DeleteKnownHost(arg1) {
   return window['go']['main']['App']['DeleteKnownHost'](arg1);
+}
+
+export function Download(arg1, arg2) {
+  return window['go']['main']['App']['Download'](arg1, arg2);
+}
+
+export function DownloadZip(arg1, arg2) {
+  return window['go']['main']['App']['DownloadZip'](arg1, arg2);
 }
 
 export function DuplicateHost(arg1) {
@@ -142,6 +158,10 @@ export function List() {
   return window['go']['main']['App']['List']();
 }
 
+export function ListFiles(arg1, arg2) {
+  return window['go']['main']['App']['ListFiles'](arg1, arg2);
+}
+
 export function Lock() {
   return window['go']['main']['App']['Lock']();
 }
@@ -152,6 +172,10 @@ export function Logs() {
 
 export function MachineKey() {
   return window['go']['main']['App']['MachineKey']();
+}
+
+export function MakeDir(arg1, arg2, arg3) {
+  return window['go']['main']['App']['MakeDir'](arg1, arg2, arg3);
 }
 
 export function NewRecoveryCode(arg1) {
@@ -174,8 +198,20 @@ export function OpenSession(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenSession'](arg1, arg2, arg3);
 }
 
+export function PickUpload(arg1) {
+  return window['go']['main']['App']['PickUpload'](arg1);
+}
+
 export function PrepareUpload(arg1, arg2) {
   return window['go']['main']['App']['PrepareUpload'](arg1, arg2);
+}
+
+export function PrepareUploadTo(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PrepareUploadTo'](arg1, arg2, arg3);
+}
+
+export function ReadFile(arg1, arg2) {
+  return window['go']['main']['App']['ReadFile'](arg1, arg2);
 }
 
 export function ReadLog(arg1) {
@@ -188,6 +224,10 @@ export function Ready() {
 
 export function Reconnect(arg1, arg2, arg3) {
   return window['go']['main']['App']['Reconnect'](arg1, arg2, arg3);
+}
+
+export function RenameFile(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RenameFile'](arg1, arg2, arg3);
 }
 
 export function ReorderGroups(arg1) {
@@ -204,6 +244,10 @@ export function RevealPassword(arg1) {
 
 export function SaveCommand(arg1) {
   return window['go']['main']['App']['SaveCommand'](arg1);
+}
+
+export function SaveFile(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['SaveFile'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function SaveGroup(arg1, arg2) {

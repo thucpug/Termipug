@@ -52,6 +52,8 @@ export class Tab {
   retryAt = $state(0);
   retries = 0;
   retryTimer = 0;
+  /** A file of this VPS is being edited and not saved yet. */
+  unsaved = false;
 
   // Not reactive: output waiting for the terminal, and the writer it installs.
   pending: Uint8Array[] = [];
@@ -388,6 +390,15 @@ function apply(tab: Tab, it: Routed) {
   }
   if (e.state === 'lost' && e.retry && tab.everOpen && (e.startedAt || tab.retries)) scheduleRetry(tab);
   if (e.state === 'closed') {
+    if (tab.unsaved) {
+      // Logged out by itself, say. Connecting again starts a new session.
+      bySid.delete(tab.sid);
+      tab.sid = '';
+      tab.state = 'lost';
+      tab.lostAt = Date.now();
+      tab.message = e.message || t('VPS đã đóng phiên này');
+      return;
+    }
     // The shell exited normally: the tab closes itself.
     if (e.message) toast(e.message);
     removeTab(tab);

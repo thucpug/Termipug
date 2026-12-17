@@ -24,6 +24,7 @@ App quản lý SSH cho Windows, nhỏ và nhanh. Một file exe, danh sách máy
 - Gợi ý lệnh bằng chữ mờ từ những lệnh bạn đã gõ, giống PowerShell
 - Lệnh lưu sẵn cho mọi VPS, một nhóm hoặc một VPS: bấm để điền, bấm ▶ để chạy. Lệnh của nhóm đang chia sẻ thì người nhận cũng dùng được
 - Thả file hoặc thư mục vào terminal để tải lên thư mục đang đứng
+- Bảng file cạnh terminal: duyệt thư mục trên VPS, tải về file, cả thư mục hoặc nén thành một file .zip, tải lên, sửa nhanh file cấu hình, đổi tên, xóa
 - CPU, RAM, ổ đĩa của VPS ở chân terminal, đổi màu khi tải cao hoặc ổ sắp đầy
 - Mở luôn các bản Linux trên máy bạn (WSL), không cần SSH
 - Tự kết nối lại khi rớt mạng, nội dung trên màn hình vẫn còn

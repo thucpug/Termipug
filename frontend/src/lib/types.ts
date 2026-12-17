@@ -293,6 +293,37 @@ export interface UploadEvent {
   message: string;
 }
 
+/** Something in a directory of the VPS. kind is that of what a link points to. */
+export interface RemoteEntry {
+  name: string;
+  kind: 'dir' | 'file' | 'other';
+  link: boolean;
+  size: number;
+  mod: number;
+  mode: string;
+  /** Not UTF-8, so it can only be shown. */
+  odd: boolean;
+}
+
+export interface RemoteList {
+  dir: string;
+  entries: RemoteEntry[];
+  /** How many were left out. */
+  more: number;
+}
+
+export interface RemoteText {
+  text: string;
+  crlf: boolean;
+  stamp: string;
+}
+
+export interface SavedFile {
+  stamp: string;
+  /** Somebody else wrote the file meanwhile: nothing was saved. */
+  changed: boolean;
+}
+
 /** CPU, memory and disks of a connected VPS. ok false: it cannot tell, stop asking. */
 export interface VpsStats {
   ok: boolean;
@@ -368,6 +399,23 @@ export interface GoApp {
   StartUpload(sid: string, paths: string[], dir: string, overwrite: boolean): Promise<string>;
   CancelUpload(id: string): Promise<void>;
 
+  /** An empty dir is where the shell is, or the home directory. */
+  ListFiles(sid: string, dir: string): Promise<RemoteList>;
+  ReadFile(sid: string, path: string): Promise<RemoteText>;
+  /** An empty stamp overwrites whatever is there. */
+  SaveFile(sid: string, path: string, text: string, crlf: boolean, stamp: string): Promise<SavedFile>;
+  MakeDir(sid: string, dir: string, name: string): Promise<void>;
+  RenameFile(sid: string, path: string, name: string): Promise<void>;
+  DeleteFile(sid: string, path: string): Promise<void>;
+  PrepareUploadTo(sid: string, paths: string[], dir: string): Promise<UploadPlan>;
+  /** Asks where to save; empty when that was cancelled. Goes on as download:state events. */
+  Download(sid: string, path: string): Promise<string>;
+  /** Like Download, into one zip file. Its total stays 0: nobody knows it before. */
+  DownloadZip(sid: string, path: string): Promise<string>;
+  CancelDownload(id: string): Promise<void>;
+  /** Asks for files, or for one folder; empty when that was cancelled. */
+  PickUpload(folder: boolean): Promise<string[]>;
+
   Logs(): Promise<LogView[]>;
   ReadLog(id: string): Promise<string>;
   ExportLog(id: string): Promise<void>;
@@ -418,6 +466,7 @@ export interface EventMap {
   'session:latency': SessionLatencyEvent;
   'host:check': HostCheck;
   'upload:state': UploadEvent;
+  'download:state': UploadEvent;
   'hosts:changed': undefined;
   'sync:state': SyncState;
 }

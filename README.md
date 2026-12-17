@@ -24,6 +24,7 @@ A small, fast SSH manager for Windows. One exe, an encrypted list of your server
 - Grey command suggestions from what you have typed before, as in PowerShell
 - Saved commands for all servers, one group or one server: click to type, ▶ to run. Those of a shared group are shared too
 - Drop files or folders onto the terminal to upload them into the current directory
+- A file panel next to the terminal: browse the VPS, download files, whole folders or a folder as one .zip, upload, edit config files in place, rename and delete
 - CPU, RAM and disk use of the VPS in the footer, with a warning color when it runs high or a disk fills up
 - Opens the Linux systems on your own computer (WSL) too, without SSH
 - Reconnects by itself after the network drops, and keeps the output on screen

@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  import { lazy } from '../lib/lazy';
+
+  const FilePanel = lazy(() => import('../components/FilePanel.svelte'));
+</script>
+
 <script lang="ts">
   import type { LineTracker } from '../lib/lineTracker';
   import { nextWord, suggest } from '../lib/suggest';
@@ -112,7 +118,7 @@
   }
 
   function pushSize(cols: number, rows: number) {
-    const k = `${cols}x${rows}`;
+    const k = `${tab.sid} ${cols}x${rows}`;
     if (!tab.sid || k === sentSize) return;
     sentSize = k;
     void api.SessionResize(tab.sid, cols, rows).catch(() => {});
@@ -244,6 +250,16 @@
       send(textToB64('\r'));
     }
     view.focus();
+  }
+
+  // ---------- files of the VPS ----------
+  const ssh = $derived(!tab.hostId.startsWith('wsl:'));
+  let filesOpen = $state(false);
+  let filesDir = $state(''); // the directory shown, '' until known
+
+  function closeFiles() {
+    filesOpen = false;
+    view?.focus();
   }
 
   // ---------- colour scheme popover ----------
@@ -464,6 +480,7 @@
 
 <section class="tabview" class:hidden={!visible} data-drop={tab.key} aria-label={t('Terminal {0}', tab.title)}>
   <h1 class="sr-only">{t('Terminal {0}', tab.title)}</h1>
+  <div class="mid">
   <div class="screen" bind:this={screenEl} style:background={showTerm ? theme.background : undefined}>
     {#if hints && showTerm}
       {@const b = hints.box}
@@ -589,6 +606,15 @@
     {/if}
   </div>
 
+  {#if filesOpen && showTerm}
+    {#await FilePanel() then M}
+      <M.default {tab} bind:dir={filesDir} onclose={closeFiles} />
+    {:catch e}
+      <p class="err" role="alert">{errText(e)}</p>
+    {/await}
+  {/if}
+  </div>
+
   {#if showTerm && tab.state === 'lost'}
     <div class="lostbar" role="status">
       <span class="lb-text">
@@ -625,7 +651,7 @@
     </form>
   {/if}
 
-  <UploadDrop {tab} />
+  <UploadDrop {tab} {filesDir} />
 
   <footer class:open={tab.state === 'open'}>
     <div class="fl-left">
@@ -641,6 +667,9 @@
       <div class="fl-right">
         {#if tab.quick && !saving}
           <button class="ghost fb" type="button" onclick={() => { saving = true; quickName = ''; quickErr = ''; }}>{t('Lưu host')}</button>
+        {/if}
+        {#if ssh}
+          <button class="ghost fb" type="button" aria-pressed={filesOpen} onclick={() => (filesOpen ? closeFiles() : (filesOpen = true))} title={t('Xem, sửa và tải file trên VPS')}><Icon name="folder" size={15} />{t('File')}</button>
         {/if}
         <div class="pickwrap" bind:this={cmdsEl}>
           <button class="ghost fb" type="button" aria-expanded={cmdsOpen} onclick={() => (cmdsOpen = !cmdsOpen)}>
@@ -673,7 +702,8 @@
 <style>
   .tabview { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
   .tabview.hidden { display: none; }
-  .screen { position: relative; flex: 1; min-height: 0; }
+  .mid { flex: 1; min-height: 0; display: flex; }
+  .screen { position: relative; flex: 1; min-width: 0; }
   .xterm-host { position: absolute; inset: 16px 8px 8px 20px; }
   .xterm-host.off { visibility: hidden; }
   .xterm-host :global(.xterm) { height: 100%; }
@@ -728,6 +758,7 @@
   .num { font-variant-numeric: tabular-nums; }
   .fl-right { display: flex; align-items: center; gap: 2px; }
   .fb { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; }
+  .fb[aria-pressed='true'] { background: var(--bg-ghost-hover); color: var(--text); }
   .pal { display: flex; gap: 3px; }
   .pal i { width: 8px; height: 8px; border-radius: 50%; }
   .pickwrap { position: relative; }

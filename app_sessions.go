@@ -25,12 +25,13 @@ type liveSession struct {
 	id    string
 	quick bool
 
-	mu     sync.Mutex
-	res    resolved
-	cur    *attempt
-	closed bool
-	saving bool    // SaveQuickHost is running
-	upload *upload // nil when nothing is being uploaded
+	mu       sync.Mutex
+	res      resolved
+	cur      *attempt
+	closed   bool
+	saving   bool    // SaveQuickHost is running
+	upload   *upload // nil when nothing is being uploaded
+	download *upload // the same the other way
 }
 
 type pwAnswer struct {
@@ -58,6 +59,7 @@ type attempt struct {
 	pw      chan pwAnswer
 	pass    string // machine key passphrase the user typed
 	cached  string // the one that was remembered
+	files   fileAccess
 
 	// guarded by ls.mu
 	cols, rows int // until Dial; after that the Session knows the size

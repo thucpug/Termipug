@@ -91,6 +91,9 @@ type App struct {
 type dialogs struct {
 	open func(title string) (string, error)
 	save func(title, name string) (string, error)
+	// folder picks one that exists.
+	folder func(title string) (string, error)
+	files  func(title string) ([]string, error)
 }
 
 func NewApp() *App {
@@ -154,6 +157,12 @@ func (a *App) startup(ctx context.Context) {
 		},
 		save: func(title, name string) (string, error) {
 			return runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: name})
+		},
+		files: func(title string) ([]string, error) {
+			return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{Title: title, ShowHiddenFiles: true})
+		},
+		folder: func(title string) (string, error) {
+			return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: title, CanCreateDirectories: true})
 		},
 	}
 	a.unlockRemembered()

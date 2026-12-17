@@ -19,6 +19,7 @@ Các chữ ký dưới đây là hợp đồng giữa các package. Muốn đổ
 | `internal/logs` | lịch sử và nội dung phiên, mã hóa | không |
 | `internal/gdrive` | OAuth, đồng bộ, chia sẻ | model, vault |
 | `internal/conpty` | chạy chương trình trên máy trong pseudo console của Windows, dùng cho WSL | i18n |
+| `internal/remote` | file trên VPS qua SFTP: liệt kê, sửa file chữ, tải về | i18n, `github.com/pkg/sftp` |
 | `internal/rdp` | mở cửa sổ Remote Desktop của Windows (`mstsc.exe`) và cho nó mượn mật khẩu | `x/sys/windows` |
 | `app.go` | nối các phần, hàm cho giao diện | tất cả |
 
@@ -229,6 +230,18 @@ PrepareUpload(sid string, paths []string) (UploadPlan, error)  // tìm thư mụ
 StartUpload(sid string, paths []string, dir string, overwrite bool) (string, error) // trả upload id, chạy nền; mỗi phiên một lượt
 CancelUpload(id string)
 
+ListFiles(sid, dir string) (remote.Listing, error)     // dir rỗng = thư mục shell đang đứng, không chắc thì home; "~" cũng được
+ReadFile(sid, path string) (remote.Text, error)        // {text, crlf, stamp}; tối đa 1 MiB, UTF-8, một kiểu xuống dòng
+SaveFile(sid, path, text string, crlf bool, stamp string) (SavedFile, error) // {stamp, changed}; changed = file đã khác stamp nên chưa ghi; stamp rỗng = ghi đè
+MakeDir(sid, dir, name string) error
+RenameFile(sid, path, name string) error               // trong cùng thư mục, không ghi đè
+DeleteFile(sid, path string) error                     // thư mục thì xóa cả bên trong
+PrepareUploadTo(sid string, paths []string, dir string) (UploadPlan, error) // như PrepareUpload nhưng biết trước thư mục; sau đó dùng StartUpload
+Download(sid, path string) (string, error)             // hỏi nơi lưu, trả download id, chạy nền; rỗng = người dùng bấm hủy; mỗi phiên một lượt
+DownloadZip(sid, path string) (string, error)          // như Download nhưng ra một file .zip; total luôn là 0 vì không biết trước
+CancelDownload(id string)
+PickUpload(folder bool) ([]string, error)              // hộp thoại chọn file hoặc một thư mục để tải lên
+
 Logs() []LogView
 ReadLog(id string) (string, error)
 ExportLog(id string) error
@@ -269,6 +282,7 @@ Sự kiện Go gửi sang giao diện:
 | `session:data` | `{sid, b64}` |
 | `session:state` | `{sid, state, message, hostKey?, startedAt?, canSave?, retry?}`; `state`: `connecting`, `hostkey`, `hostkey-changed`, `password`, `open`, `closed`, `lost` |
 | `upload:state` | `{id, sid, name, done, total, files, filesDone, state, message}`; `state`: `running`, `done`, `error`, `cancelled`; tối đa 10 lần mỗi giây |
+| `download:state` | như `upload:state`, cho `Download` |
 | `session:latency` | `{sid, ms}` mỗi 30 giây |
 | `hosts:changed` | không có; giao diện gọi lại `List()` |
 | `sync:state` | `SyncState` |
@@ -297,6 +311,16 @@ Sự kiện Go gửi sang giao diện:
 - `app_upload.go` gửi script cho `sh` qua stdin (dòng lệnh chỉ có số byte), nên tên file không bao giờ đi qua shell đăng nhập.
 - Thư mục đích: trong `/proc`, tìm tiến trình con có terminal của tiến trình sshd chung, lấy cwd của nhóm đang ở foreground. Gặp tmux, sudo, docker, ssh, tiến trình của user khác hoặc không có `/proc` thì `guessed = true`.
 - File đi thành một luồng tar vào `.termipug-<id>` ngay trong thư mục đích, đủ hết mới đổi tên vào chỗ. Hủy hoặc mất kết nối thì VPS tự xóa thư mục tạm đó. Ghi đè giữ quyền và chủ của file cũ; thư mục trùng tên được gộp.
+
+### Bảng file
+
+- `app_files.go` mở kênh `sftp` trên kết nối của terminal (`Session.Subsystem`) khi cần lần đầu và giữ theo `attempt`; kết nối lại thì mở kênh mới. Mỗi lời gọi có hạn chờ, hết hạn thì trả lỗi dù VPS chưa trả lời.
+- Sửa file (`remote.WriteText`): đọc lại và so `stamp` (SHA-256 của nội dung), ghi đủ vào `.termipug-*` quyền 0600 cạnh nó, rồi mới ghi vào chính file đó để giữ chủ, quyền, liên kết, cuối cùng xóa file tạm. Đứt ở bước cuối thì file tạm được giữ lại và báo tên. Thư mục không ghi được thì bỏ qua file tạm.
+- Xóa không đi theo liên kết, và từ chối mọi thứ ngay dưới `/` trừ file thường.
+- Tải về (`remote.Scan`, `remote.Fetch`): tên từ VPS qua `LocalName` thành tên Windows chấp nhận, nên không file nào ra ngoài nơi đã chọn. Mỗi file ghi vào tên tạm, đủ mới đổi tên. Liên kết tới file thì tải, tới thư mục thì bỏ qua.
+- Tải về dạng .zip: VPS chạy `tar -czf -` (`Session.Stream`), app đọc luồng đó và đóng thành zip trên máy này (`remote.Zip`), nên VPS không cần `zip` hay chỗ trống. Liên kết tới file và hard link được lấy thêm qua SFTP. Chỉ khi `tar` kết thúc đúng và đủ dữ liệu thì file mới có tên thật; file không đọc được thì báo tên sau khi xong.
+- Tải lên từ bảng đi cùng đường tar với kéo thả vào terminal.
+- `FileEditor.svelte` đặt `tab.unsaved` khi có thay đổi chưa lưu: phiên kết thúc thì tab ở lại với trạng thái `lost`, nối lại rồi lưu được.
 
 ### Google
 

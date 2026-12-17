@@ -21,6 +21,11 @@ export function takeDrops(key: string, take: (paths: string[]) => void): () => v
   return () => void takers.delete(key);
 }
 
+/** The same for files that were chosen in a dialog. */
+export function give(key: string, paths: string[]) {
+  if (paths.length) takers.get(key)?.(paths);
+}
+
 const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 
 /** Without this the webview opens a dropped file or link in place of the app. Call first. */

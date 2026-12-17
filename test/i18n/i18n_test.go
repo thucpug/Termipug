@@ -27,7 +27,7 @@ func TestEverythingIsTranslated(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			if n := d.Name(); n == "frontend" || n == "build" || n == "docs" || n == ".git" || n == "i18n" {
+			if n := d.Name(); n == "frontend" || n == "build" || n == "docs" || n == ".git" || n == ".claude" || n == "i18n" {
 				return filepath.SkipDir
 			}
 			return nil

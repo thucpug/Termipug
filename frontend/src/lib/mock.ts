@@ -16,6 +16,7 @@ import type {
   SessionStateEvent,
   Settings,
   ShareInfo,
+  RemoteEntry,
   ShareRecipient,
   SyncState,
   WailsRuntime,
@@ -321,6 +322,17 @@ function groupViews(): GroupView[] {
   return inbox ? [...list, ...received] : list;
 }
 
+/** Files of every VPS; null is a directory. */
+const files: Record<string, string | null> = {
+  '/': null, '/etc': null, '/etc/nginx': null, '/etc/nginx/conf.d': null, '/etc/nginx/sites-enabled': null, '/root': null,
+  '/etc/hosts': '127.0.0.1 localhost\n',
+  '/etc/nginx/nginx.conf': 'user www-data;\nworker_processes auto;\n\nevents {\n  worker_connections 1024;\n}\n\nhttp {\n  include mime.types;\n  sendfile on;\n  client_max_body_size 20m;\n\n  server {\n    listen 80;\n    server_name example.com;\n    root /var/www/html;\n  }\n}\n',
+  '/etc/nginx/mime.types': 'types {\n  text/html html;\n}\n',
+  '/etc/nginx/backup.tar.gz': 'x'.repeat(48213),
+  '/etc/nginx/fastcgi_params': 'fastcgi_param QUERY_STRING $query_string;\n',
+  '/etc/nginx/sites-enabled/default': 'server {}\n',
+};
+
 const app: GoApp = {
   Ready: async () => {},
   Status: async () => ({ state: vaultState, sync, version: '1.0.0-mock', lang: new URLSearchParams(location.search).get('lang') ?? 'vi' }),
@@ -582,6 +594,69 @@ const app: GoApp = {
     return id;
   },
   CancelUpload: async (id) => void cancelled.add(id),
+
+  ListFiles: async (_sid, dir) => {
+    await wait(150);
+    const d = !dir || dir === '~' ? '/etc/nginx' : dir.replace(/(.)\/+$/, '$1');
+    if (files[d] !== null) return fail(`Không có ${d} trên VPS.`);
+    const pre = d === '/' ? '/' : `${d}/`;
+    const entries = Object.entries(files)
+      .filter(([p]) => p !== '/' && p.startsWith(pre) && !p.slice(pre.length).includes('/'))
+      .map(([p, text]): RemoteEntry => ({
+        name: p.slice(pre.length), kind: text === null ? 'dir' : 'file', link: p.includes('sites-enabled/'), size: text?.length ?? 0,
+        mod: daysAgo(3, 9, 12), mode: text === null ? 'drwxr-xr-x' : '-rw-r--r--', odd: false,
+      }))
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    return { dir: d, entries, more: 0 };
+  },
+  ReadFile: async (_sid, path) => {
+    await wait(150);
+    if (path.endsWith('.gz')) return fail('Đây không phải file chữ UTF-8 nên không sửa trong app được. Hãy tải về để xem.');
+    return { text: files[path] ?? '', crlf: false, stamp: 's' };
+  },
+  SaveFile: async (_sid, path, text, _crlf, stamp) => {
+    await wait(250);
+    if (path.endsWith('mime.types') && stamp) return { stamp: '', changed: true };
+    files[path] = text;
+    return { stamp: 's', changed: false };
+  },
+  MakeDir: async (_sid, dir, name) => void (files[`${dir}/${name}`] = null),
+  RenameFile: async (_sid, path, name) => {
+    const to = path.replace(/[^/]*$/, name);
+    if (to in files) return fail(`Ở đây đã có ${name}. Hãy chọn tên khác.`);
+    files[to] = files[path];
+    delete files[path];
+  },
+  DeleteFile: async (_sid, path) => void delete files[path],
+  PrepareUploadTo: async (sid, paths, dir) => ({ ...(await app.PrepareUpload(sid, paths)), dir, guessed: false }),
+  Download: async (sid, path) => {
+    const id = `d${Date.now()}`;
+    void (async () => {
+      for (let i = 0; i <= 20; i++) {
+        if (cancelled.has(id)) return emit('download:state', { id, sid, name: baseName(path), done: i, total: 20, files: 3, filesDone: 1, state: 'cancelled', message: '' });
+        emit('download:state', { id, sid, name: baseName(path), done: i, total: 20, files: 3, filesDone: Math.floor(i / 7), state: 'running', message: '' });
+        await wait(250);
+      }
+      emit('download:state', { id, sid, name: baseName(path), done: 20, total: 20, files: 3, filesDone: 3, state: 'done', message: '' });
+    })();
+    return id;
+  },
+  DownloadZip: async (sid, path) => {
+    const id = `z${Date.now()}`;
+    void (async () => {
+      const e = { id, sid, total: 0, message: '' };
+      emit('download:state', { ...e, name: `${baseName(path)}.zip`, done: 0, files: 0, filesDone: 0, state: 'running', message: 'VPS đang nén' });
+      for (let i = 1; i <= 20; i++) {
+        await wait(250);
+        if (cancelled.has(id)) return emit('download:state', { ...e, name: 'x.zip', done: i, files: i * 40, filesDone: i * 40, state: 'cancelled' });
+        emit('download:state', { ...e, name: `file-${i}.log`, done: i * 3_100_000, files: i * 40, filesDone: i * 40, state: 'running' });
+      }
+      emit('download:state', { ...e, name: `${path.replace(/.*\//, '')}.zip`, done: 62_000_000, files: 800, filesDone: 800, state: 'done' });
+    })();
+    return id;
+  },
+  CancelDownload: async (id) => void cancelled.add(id),
+  PickUpload: async (folder) => (folder ? ['C:\\du-lieu'] : ['C:\\server.cfg', 'C:\\start.sh']),
 
   Logs: async () => logs.map(({ text: _t, ...l }) => l),
   ReadLog: async (id) => logs.find((l) => l.id === id)?.text ?? '',
@@ -1014,6 +1089,14 @@ export async function applyScenario() {
       await openHost(byName('Game 01'));
       await openHost(byName('CDN Singapore'));
       st.active = st.tabs[0].key;
+      break;
+    case 'files':
+    case 'files-edit':
+      await openHost(byName('Game 01'));
+      await wait(1200);
+      await clickText('File');
+      await wait(500);
+      if (screen === 'files-edit') (document.querySelector('.files [title^="nginx.conf"]') as HTMLElement | null)?.click();
       break;
     case 'upload-over':
     case 'upload':
