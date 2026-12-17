@@ -86,6 +86,10 @@ export function DeleteKnownHost(arg1) {
   return window['go']['main']['App']['DeleteKnownHost'](arg1);
 }
 
+export function DeleteTunnel(arg1, arg2) {
+  return window['go']['main']['App']['DeleteTunnel'](arg1, arg2);
+}
+
 export function Download(arg1, arg2) {
   return window['go']['main']['App']['Download'](arg1, arg2);
 }
@@ -274,6 +278,10 @@ export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
 
+export function SaveTunnel(arg1, arg2) {
+  return window['go']['main']['App']['SaveTunnel'](arg1, arg2);
+}
+
 export function SessionAck(arg1, arg2) {
   return window['go']['main']['App']['SessionAck'](arg1, arg2);
 }
@@ -314,6 +322,10 @@ export function ShareInfo(arg1) {
   return window['go']['main']['App']['ShareInfo'](arg1);
 }
 
+export function StartTunnel(arg1, arg2) {
+  return window['go']['main']['App']['StartTunnel'](arg1, arg2);
+}
+
 export function StartUpload(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['StartUpload'](arg1, arg2, arg3, arg4);
 }
@@ -322,8 +334,16 @@ export function Status() {
   return window['go']['main']['App']['Status']();
 }
 
+export function StopTunnel(arg1, arg2) {
+  return window['go']['main']['App']['StopTunnel'](arg1, arg2);
+}
+
 export function SyncNow() {
   return window['go']['main']['App']['SyncNow']();
+}
+
+export function Tunnels(arg1) {
+  return window['go']['main']['App']['Tunnels'](arg1);
 }
 
 export function Unlock(arg1, arg2, arg3) {

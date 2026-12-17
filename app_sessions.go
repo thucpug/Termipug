@@ -296,6 +296,7 @@ func (a *App) SaveQuickHost(sid, name string) (HostView, error) {
 	ls.res, ls.quick = r, false
 	ls.mu.Unlock()
 	a.saveOS(v.ID, v.OS)
+	a.keepTunnels(ls)
 	return v, nil
 }
 
@@ -367,6 +368,7 @@ func (ls *liveSession) close() {
 	if at != nil {
 		at.stop()
 	}
+	ls.app.endTunnels(ls)
 }
 
 func (at *attempt) term() terminal {
@@ -679,6 +681,7 @@ func (at *attempt) Closed(err error) {
 		}
 		ls.mu.Unlock()
 		a.mu.Unlock()
+		a.endTunnels(ls)
 	}
 }
 

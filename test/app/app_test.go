@@ -40,6 +40,7 @@ type sshServer struct {
 	pty    string                                  // "cols x rows" of the last terminal
 	exec   func(cmd string, ch ssh.Channel) uint32 // nil: every command prints os-release
 	sftp   func(ch ssh.Channel)                    // nil: refused
+	direct func(nc ssh.NewChannel)                 // tunnels; nil: forbidden
 }
 
 func newSigner(t *testing.T) ssh.Signer {
@@ -106,6 +107,17 @@ func (s *sshServer) serve(c net.Conn, signer ssh.Signer, os string) {
 		}
 	}()
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" {
+			s.mu.Lock()
+			direct := s.direct
+			s.mu.Unlock()
+			if direct == nil {
+				_ = nc.Reject(ssh.Prohibited, "open failed")
+			} else {
+				go direct(nc)
+			}
+			continue
+		}
 		ch, creqs, err := nc.Accept()
 		if err != nil {
 			return
@@ -160,6 +172,7 @@ type recorder struct {
 	out    bytes.Buffer
 	ups    []uploadState
 	downs  []uploadState
+	tuns   []tunnelState
 }
 
 func (r *recorder) emit(name string, data ...any) {
@@ -172,6 +185,8 @@ func (r *recorder) emit(name string, data ...any) {
 		r.ups = append(r.ups, data[0].(uploadState))
 	case "download:state":
 		r.downs = append(r.downs, data[0].(uploadState))
+	case "tunnel:state":
+		r.tuns = append(r.tuns, data[0].(tunnelState))
 	case "session:data":
 		b, _ := base64.StdEncoding.DecodeString(data[0].(sessionData).B64)
 		r.out.Write(b)

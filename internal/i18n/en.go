@@ -187,6 +187,19 @@ var en = map[string]string{
 	"Xong":                          "Done",
 	"Không tin fingerprint của VPS": "The VPS fingerprint wasn't trusted",
 	"Đã hủy":                        "Canceled",
+	// app_tunnel.go
+	"VPS chưa kết nối. Đợi kết nối xong rồi bật tunnel.":                                 "The VPS isn't connected. Wait until it is, then turn on the tunnel.",
+	"VPS này đã có tunnel dùng cổng %d. Hãy chọn cổng khác.":                             "This VPS already has a tunnel on port %d. Choose another port.",
+	"Tunnel này đang chạy ở tab khác của VPS này nên dùng được ngay, không cần bật lại.": "This tunnel is running in another tab of this VPS, so you can use it right away.",
+	"Cổng %d đang được tunnel của %s dùng. Tắt tunnel đó hoặc chọn cổng khác.":           "Port %d is used by a tunnel of %s. Turn that one off or choose another port.",
+	"Cổng %d trên máy này đang bận. Hãy sửa tunnel sang cổng khác, ví dụ %d.":            "Port %d on this computer is in use. Change the tunnel to another port, for example %d.",
+	"Cổng %d trên máy này đang bận. Hãy sửa tunnel sang cổng khác.":                      "Port %d on this computer is in use. Change the tunnel to another port.",
+	"Tunnel này không còn nữa, có thể đã bị xóa ở tab khác.":                             "This tunnel no longer exists; it may have been deleted in another tab.",
+	"Cổng trên máy này phải là số từ 1 đến 65535.":                                       "The port on this computer must be a number from 1 to 65535.",
+	"Cổng trên VPS phải là số từ 1 đến 65535.":                                           "The port on the VPS must be a number from 1 to 65535.",
+	"Địa chỉ trên VPS không đúng. Chỉ nhập IP hoặc tên, ví dụ 127.0.0.1.":                "The address on the VPS is wrong. Enter only an IP or a name, for example 127.0.0.1.",
+	"Không mở được thư mục dữ liệu trên máy này nên chưa lưu được tunnel.":               "Couldn't open the data folder on this computer, so the tunnel wasn't saved.",
+	"Không lưu được tunnel trên máy này: %v":                                             "Couldn't save the tunnel on this computer: %v",
 	// app_upload.go
 	"VPS chưa kết nối nên chưa tải lên được.":                                  "The VPS isn't connected, so nothing can be uploaded yet.",
 	"Mất kết nối với VPS nên chưa tải lên xong. Chưa có file nào bị thay đổi.": "Lost the connection to the VPS before the upload finished. No files were changed.",
@@ -386,6 +399,10 @@ var en = map[string]string{
 	"Máy chủ không cho user này mở shell.":                                    "The server didn't allow this user to open a shell.",
 	"Mất kết nối: máy chủ không còn phản hồi. Kiểm tra mạng rồi kết nối lại.": "Connection lost: the server stopped responding. Check your network, then reconnect.",
 	"Mất kết nối tới máy chủ. Kiểm tra mạng rồi kết nối lại.":                 "Lost the connection to the server. Check your network, then reconnect.",
+	// internal/sshx/tunnel.go
+	"VPS không cho chuyển tiếp cổng. Hãy bật AllowTcpForwarding trong file sshd_config của VPS rồi khởi động lại dịch vụ SSH.": "The VPS doesn't allow port forwarding. Turn on AllowTcpForwarding in the VPS's sshd_config file, then restart its SSH service.",
+	"Trên VPS không có dịch vụ nào trả lời ở địa chỉ này. Kiểm tra dịch vụ đã chạy chưa và cổng có đúng không.":                "Nothing answers at this address on the VPS. Check that the service is running and that the port is right.",
+	"VPS không mở được thêm kết nối. Hãy thử lại sau ít phút.":                                                                 "The VPS couldn't open another connection. Try again in a few minutes.",
 	// internal/vault/disk.go
 	"Chưa có vault trên máy này.":                          "There is no vault on this computer yet.",
 	"Không mở được file vault":                             "Couldn't open the vault file",

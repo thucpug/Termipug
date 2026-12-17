@@ -14,6 +14,7 @@
   import DistroLogo from '../components/DistroLogo.svelte';
   import Icon from '../components/Icon.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
+  import Tunnels from '../components/Tunnels.svelte';
   import UploadDrop from '../components/UploadDrop.svelte';
   import VpsStats from '../components/VpsStats.svelte';
   import { api, binaryToB64, copyText, errText, readClipboard, textToB64 } from '../lib/api';
@@ -681,6 +682,7 @@
             </div>
           {/if}
         </div>
+        {#if !tab.hostId.startsWith('wsl:')}<Tunnels {tab} onclose={() => view?.focus()} />{/if}
         <button class="ghost fb" type="button" onclick={openSearch} title="Ctrl+F"><Icon name="search" size={15} />{t('Tìm')}</button>
         <div class="pickwrap" bind:this={pickEl}>
           <button class="ghost fb" type="button" aria-expanded={picking} onclick={() => (picking = !picking)}>

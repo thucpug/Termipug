@@ -532,6 +532,46 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class TunnelInput {
+	    id: string;
+	    localPort: number;
+	    host: string;
+	    port: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TunnelInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.localPort = source["localPort"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	    }
+	}
+	export class TunnelView {
+	    id: string;
+	    localPort: number;
+	    host: string;
+	    port: number;
+	    running: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TunnelView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.localPort = source["localPort"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.running = source["running"];
+	        this.message = source["message"];
+	    }
+	}
 	export class UploadPlan {
 	    dir: string;
 	    guessed: boolean;

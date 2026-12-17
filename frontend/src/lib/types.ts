@@ -324,6 +324,31 @@ export interface SavedFile {
   changed: boolean;
 }
 
+export interface TunnelInput {
+  /** Empty for a new one. */
+  id: string;
+  localPort: number;
+  /** As the VPS sees it; empty for the VPS itself. */
+  host: string;
+  port: number;
+}
+
+/** A port of this computer that leads to host:port as seen from the VPS. */
+export interface TunnelView {
+  id: string;
+  localPort: number;
+  host: string;
+  port: number;
+  /** In this tab. */
+  running: boolean;
+  /** Why it does not get through; empty when it does. */
+  message: string;
+}
+
+export interface TunnelEvent extends TunnelView {
+  sid: string;
+}
+
 /** CPU, memory and disks of a connected VPS. ok false: it cannot tell, stop asking. */
 export interface VpsStats {
   ok: boolean;
@@ -394,6 +419,12 @@ export interface GoApp {
   AnswerPassword(sid: string, password: string, save: boolean, ok: boolean): Promise<void>;
   SaveQuickHost(sid: string, name: string): Promise<HostView>;
   SessionStats(sid: string): Promise<VpsStats>;
+
+  Tunnels(sid: string): Promise<TunnelView[]>;
+  SaveTunnel(sid: string, input: TunnelInput): Promise<TunnelView>;
+  DeleteTunnel(sid: string, id: string): Promise<void>;
+  StartTunnel(sid: string, id: string): Promise<void>;
+  StopTunnel(sid: string, id: string): Promise<void>;
 
   PrepareUpload(sid: string, paths: string[]): Promise<UploadPlan>;
   StartUpload(sid: string, paths: string[], dir: string, overwrite: boolean): Promise<string>;
@@ -467,6 +498,7 @@ export interface EventMap {
   'host:check': HostCheck;
   'upload:state': UploadEvent;
   'download:state': UploadEvent;
+  'tunnel:state': TunnelEvent;
   'hosts:changed': undefined;
   'sync:state': SyncState;
 }

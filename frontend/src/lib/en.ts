@@ -663,6 +663,30 @@ const en: Record<string, string | ((...args: N[]) => string)> = {
   'VPS đã đóng phiên này': 'The VPS ended this session',
   'Xem, sửa và tải file trên VPS': 'See, edit and download files on the VPS',
 
+  // Tunnels.svelte
+  'Nối phần mềm trên máy này (HeidiSQL, DBeaver...) vào dịch vụ chỉ mở bên trong VPS.':
+    'Connects programs on this computer (HeidiSQL, DBeaver...) to services that are only open inside the VPS.',
+  'Thêm tunnel': 'Add tunnel',
+  'Mẫu sẵn': 'Presets',
+  'Cổng máy này': 'Local port',
+  'Địa chỉ trên VPS': 'Address on the VPS',
+  'Cổng trên VPS': 'Port on the VPS',
+  'trên VPS': 'on the VPS',
+  'Đang chạy': 'Running',
+  'Đang tắt': 'Off',
+  'Bật': 'Turn on',
+  'Tắt': 'Turn off',
+  'Bật tunnel {0}': 'Turn on tunnel {0}',
+  'Tắt tunnel {0}': 'Turn off tunnel {0}',
+  '{0} tunnel đang chạy': (n) => plural(n, '1 tunnel running', `${n} tunnels running`),
+  'Sửa tunnel {0}': 'Edit tunnel {0}',
+  'Xóa tunnel {0}': 'Delete tunnel {0}',
+  'Xóa tunnel {0}?': 'Delete tunnel {0}?',
+  'Xóa tunnel': 'Delete tunnel',
+  'Phần mềm đang nối qua cổng này sẽ mất kết nối.': 'Programs connected through this port will be disconnected.',
+  'Trong phần mềm, nhập host 127.0.0.1 và cổng máy này. Cổng đóng khi bạn đóng tab.':
+    'In the program, enter host 127.0.0.1 and the local port. The port closes when you close the tab.',
+
   // WSL
   'Linux trên máy này (WSL)': 'Linux on this computer (WSL)',
   'Mở {0}': 'Open {0}',

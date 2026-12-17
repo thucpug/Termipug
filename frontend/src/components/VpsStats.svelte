@@ -159,19 +159,19 @@
   .danger { color: var(--danger); font-weight: 700; }
 
   /* Narrow windows: the footer keeps the lines it has without the numbers. It
-     is one line from about 910px (940px in English); below that the left part
+     is one line from about 1015px (1050px in English); below that the left part
      has a line to itself. The widths hold for both languages. */
-  @media (max-width: 1259px) {
+  @media (max-width: 1364px) {
     .r3 { display: none; }
     .mnt { max-width: 9ch; }
   }
-  @media (max-width: 1159px) {
+  @media (max-width: 1264px) {
     .r2 { display: none; }
   }
-  @media (min-width: 910px) and (max-width: 1089px) {
+  @media (min-width: 1015px) and (max-width: 1194px) {
     .stats { display: none; }
   }
-  @media (max-width: 909px) {
+  @media (max-width: 1014px) {
     .r2 { display: inline-flex; }
   }
 </style>

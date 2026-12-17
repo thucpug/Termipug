@@ -25,6 +25,7 @@ A small, fast SSH manager for Windows. One exe, an encrypted list of your server
 - Saved commands for all servers, one group or one server: click to type, ▶ to run. Those of a shared group are shared too
 - Drop files or folders onto the terminal to upload them into the current directory
 - A file panel next to the terminal: browse the VPS, download files, whole folders or a folder as one .zip, upload, edit config files in place, rename and delete
+- SSH tunnels: connect HeidiSQL, DBeaver and other programs on your computer to a database that is only open inside the VPS, with presets for MySQL, PostgreSQL and Redis
 - CPU, RAM and disk use of the VPS in the footer, with a warning color when it runs high or a disk fills up
 - Opens the Linux systems on your own computer (WSL) too, without SSH
 - Reconnects by itself after the network drops, and keeps the output on screen
@@ -102,7 +103,7 @@ pwsh scripts/bench.ps1               # startup time, size, memory
 | What | Where |
 |---|---|
 | Hosts, groups, keys, trusted servers | `%APPDATA%\Termipug\vault.tpv`, with the last 5 versions in `backups\` |
-| Logs, command history, Google token | `%LOCALAPPDATA%\Termipug`, never synced |
+| Logs, command history, tunnels, Google token | `%LOCALAPPDATA%\Termipug`, never synced |
 
 The vault is encrypted with XChaCha20-Poly1305 under a random key, which is itself locked by your master password (Argon2id) and by the recovery code. "Remember on this computer" keeps that key with Windows DPAPI, so it only opens under your Windows account. Google Drive only ever receives the encrypted file. Programs running under your own Windows account are outside what this protects against.
 

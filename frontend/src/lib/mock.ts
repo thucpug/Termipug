@@ -19,6 +19,7 @@ import type {
   RemoteEntry,
   ShareRecipient,
   SyncState,
+  TunnelView,
   WailsRuntime,
 } from './types';
 import { addDays, today as dayToday } from './expiry';
@@ -565,6 +566,31 @@ const app: GoApp = {
     if (!s || s.stage !== 'open' || params.get('stats') === 'none') return { ok: false, cpu: -1, cores: 0, load1: 0, memUsed: 0, memTotal: 0, swapUsed: 0, swapTotal: 0, disks: [] };
     return simStats(s);
   },
+  Tunnels: async (sid) => tunnelsOf(sid).map((x) => ({ ...x })),
+  SaveTunnel: async (sid, inp) => {
+    const list = tunnelsOf(sid);
+    if (!inp.localPort) return fail('Cổng trên máy này phải là số từ 1 đến 65535.');
+    if (!inp.port) return fail('Cổng trên VPS phải là số từ 1 đến 65535.');
+    if (list.some((x) => x.localPort === inp.localPort && x.id !== inp.id)) return fail(`VPS này đã có tunnel dùng cổng ${inp.localPort}. Hãy chọn cổng khác.`);
+    let v = list.find((x) => x.id === inp.id);
+    if (!v) list.push((v = { id: `tn${Date.now()}`, localPort: 0, host: '', port: 0, running: false, message: '' }));
+    Object.assign(v, { localPort: inp.localPort, host: inp.host || '127.0.0.1', port: inp.port });
+    return { ...v };
+  },
+  DeleteTunnel: async (sid, id) => void tunnelSims.set(sid, tunnelsOf(sid).filter((x) => x.id !== id)),
+  StartTunnel: async (sid, id) => {
+    const v = tunnelsOf(sid).find((x) => x.id === id);
+    if (!v) return;
+    if (v.localPort === 3306) return fail('Cổng 3306 trên máy này đang bận. Hãy sửa tunnel sang cổng khác, ví dụ 3307.');
+    v.running = true;
+    emit('tunnel:state', { ...v, sid });
+    // Only MySQL runs on this VPS.
+    if (v.port !== 3306) setTimeout(() => emit('tunnel:state', { ...Object.assign(v, { message: 'Trên VPS không có dịch vụ nào trả lời ở địa chỉ này. Kiểm tra dịch vụ đã chạy chưa và cổng có đúng không.' }), sid }), 400);
+  },
+  StopTunnel: async (sid, id) => {
+    const v = tunnelsOf(sid).find((x) => x.id === id);
+    if (v) emit('tunnel:state', { ...Object.assign(v, { running: false, message: '' }), sid });
+  },
   SaveQuickHost: async (sid, name) => {
     const s = sims.get(sid);
     if (!s) return fail('Phiên đã đóng.');
@@ -755,6 +781,17 @@ function info(gid: string): ShareInfo {
 }
 
 // ---------- uploads ----------
+
+const tunnelSims = new Map<string, TunnelView[]>();
+function tunnelsOf(sid: string): TunnelView[] {
+  let list = tunnelSims.get(sid);
+  if (!list) {
+    const v = (id: string, localPort: number, port: number) => ({ id, localPort, host: '127.0.0.1', port, running: false, message: '' });
+    list = sims.get(sid)?.host.name === 'Game 01' && screen !== 'tunnel-new' ? [v('tn1', 13306, 3306), v('tn2', 16379, 6379), v('tn3', 3306, 3306)] : [];
+    tunnelSims.set(sid, list);
+  }
+  return list;
+}
 
 const baseName = (p: string) => p.slice(p.lastIndexOf('\\') + 1);
 const cancelled = new Set<string>();
@@ -1114,6 +1151,15 @@ export async function applyScenario() {
       else if (screen === 'upload-guess') mockDrop(['doan.zip']);
       else if (screen === 'upload-denied') mockDrop(['cam.zip']);
       else mockDrop(['loi.zip']);
+      break;
+    case 'tunnel':
+    case 'tunnel-new':
+      await openHost(byName('Game 01'));
+      await wait(1200);
+      await clickText('Tunnel');
+      await wait(200);
+      if (screen === 'tunnel-new') await clickText('MySQL');
+      else for (const p of [13306, 16379, 3306]) document.querySelector<HTMLButtonElement>(`button[aria-label="${t('Bật tunnel {0}', p)}"]`)?.click();
       break;
     case 'conn-wait':
       await openHost(byName('CDN Singapore'));

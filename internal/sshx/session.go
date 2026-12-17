@@ -47,6 +47,8 @@ type Session struct {
 	stdin      io.Writer
 
 	writing, resizing sync.Mutex // keep concurrent calls in order
+
+	pings pings // of the tunnels
 }
 
 // Dial starts connecting and returns at once. The session lives until the shell

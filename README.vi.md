@@ -25,6 +25,7 @@ App quản lý SSH cho Windows, nhỏ và nhanh. Một file exe, danh sách máy
 - Lệnh lưu sẵn cho mọi VPS, một nhóm hoặc một VPS: bấm để điền, bấm ▶ để chạy. Lệnh của nhóm đang chia sẻ thì người nhận cũng dùng được
 - Thả file hoặc thư mục vào terminal để tải lên thư mục đang đứng
 - Bảng file cạnh terminal: duyệt thư mục trên VPS, tải về file, cả thư mục hoặc nén thành một file .zip, tải lên, sửa nhanh file cấu hình, đổi tên, xóa
+- SSH tunnel: nối HeidiSQL, DBeaver và phần mềm khác trên máy bạn vào database chỉ mở bên trong VPS, mẫu sẵn cho MySQL, PostgreSQL và Redis
 - CPU, RAM, ổ đĩa của VPS ở chân terminal, đổi màu khi tải cao hoặc ổ sắp đầy
 - Mở luôn các bản Linux trên máy bạn (WSL), không cần SSH
 - Tự kết nối lại khi rớt mạng, nội dung trên màn hình vẫn còn
@@ -102,7 +103,7 @@ pwsh scripts/bench.ps1               # thời gian mở, dung lượng, RAM
 | Dữ liệu | Nơi lưu |
 |---|---|
 | Host, nhóm, key, máy chủ đã tin | `%APPDATA%\Termipug\vault.tpv`, 5 bản gần nhất trong `backups\` |
-| Logs, lịch sử lệnh, token Google | `%LOCALAPPDATA%\Termipug`, không bao giờ đồng bộ |
+| Logs, lịch sử lệnh, tunnel, token Google | `%LOCALAPPDATA%\Termipug`, không bao giờ đồng bộ |
 
 Danh sách được mã hóa bằng XChaCha20-Poly1305 với một khóa ngẫu nhiên; khóa này lại được khóa bằng mật khẩu chính (Argon2id) và bằng mã khôi phục. "Nhớ trên máy này" giữ khóa bằng Windows DPAPI, nên chỉ mở được dưới tài khoản Windows của bạn. Google Drive chỉ nhận file đã mã hóa. Phần mềm chạy dưới chính tài khoản Windows của bạn thì nằm ngoài phạm vi bảo vệ này.
 

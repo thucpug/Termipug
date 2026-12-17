@@ -36,7 +36,8 @@ type testServer struct {
 
 	shell        func(ch ssh.Channel)
 	exec         func(cmd string, ch ssh.Channel) uint32
-	muteRequests bool // never answer global requests (keepalive)
+	direct       func(nc ssh.NewChannel) // direct-tcpip; nil: forbidden
+	muteRequests bool                    // never answer global requests (keepalive)
 
 	mu       sync.Mutex
 	conns    []net.Conn
@@ -163,6 +164,14 @@ func (s *testServer) serve(c net.Conn) {
 		}
 	})
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" {
+			if s.direct == nil {
+				nc.Reject(ssh.Prohibited, "open failed")
+				continue
+			}
+			s.wg.Go(func() { s.direct(nc) })
+			continue
+		}
 		ch, reqs, err := nc.Accept()
 		if err != nil {
 			return

@@ -45,6 +45,8 @@ export function DeleteKey(arg1:string):Promise<void>;
 
 export function DeleteKnownHost(arg1:string):Promise<void>;
 
+export function DeleteTunnel(arg1:string,arg2:string):Promise<void>;
+
 export function Download(arg1:string,arg2:string):Promise<string>;
 
 export function DownloadZip(arg1:string,arg2:string):Promise<string>;
@@ -139,6 +141,8 @@ export function SaveRecoveryFile(arg1:string):Promise<void>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
 
+export function SaveTunnel(arg1:string,arg2:main.TunnelInput):Promise<main.TunnelView>;
+
 export function SessionAck(arg1:string,arg2:number):Promise<void>;
 
 export function SessionInput(arg1:string,arg2:string):Promise<void>;
@@ -159,11 +163,17 @@ export function ShareGroup(arg1:string,arg2:string,arg3:Array<string>,arg4:boole
 
 export function ShareInfo(arg1:string):Promise<main.ShareInfo>;
 
+export function StartTunnel(arg1:string,arg2:string):Promise<void>;
+
 export function StartUpload(arg1:string,arg2:Array<string>,arg3:string,arg4:boolean):Promise<string>;
 
 export function Status():Promise<main.Status>;
 
+export function StopTunnel(arg1:string,arg2:string):Promise<void>;
+
 export function SyncNow():Promise<void>;
+
+export function Tunnels(arg1:string):Promise<Array<main.TunnelView>>;
 
 export function Unlock(arg1:string,arg2:boolean,arg3:boolean):Promise<void>;
 

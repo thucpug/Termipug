@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -69,6 +70,35 @@ func saveJSON(path string, v any) error {
 		return err
 	}
 	return writeFile(path, b)
+}
+
+// writeSealed encrypts a small local file. aad names what it is.
+func writeSealed(path string, key, aad, data []byte) error {
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return err
+	}
+	return writeFile(path, aead.Seal(nonce, nonce, data, aad))
+}
+
+func readSealed(path string, key, aad []byte) ([]byte, error) {
+	blob, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	n := aead.NonceSize()
+	if len(blob) < n {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return aead.Open(nil, blob[:n], blob[n:], aad)
 }
 
 var sealedKeyAAD = []byte("termipug/logs-key/v1")

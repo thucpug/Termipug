@@ -113,6 +113,8 @@ func (s *Session) Resize(cols, rows int) error
 func (s *Session) Ack(n int)            // giao diện đã vẽ n byte; quá 1 MiB chưa ack thì ngừng đọc
 func (s *Session) Latency() time.Duration
 func (s *Session) Exec(ctx context.Context, cmd string, stdin io.Reader) (stdout []byte, err error) // chạy lệnh trên kết nối đang mở, kênh riêng, không PTY, không đăng nhập lại; stdout tối đa 1 MiB
+func (s *Session) DialTCP(ctx context.Context, addr string) (*Conn, error) // VPS nối tới addr giúp, cho tunnel; lỗi là ErrForwardDenied, ErrNoService hoặc ErrUnreachable
+func (c *Conn) Send(ctx context.Context, r io.Reader) error // chép r sang đầu kia, giữ nhịp như Exec; Conn còn có Read, CloseWrite, Close
 func (s *Session) Close()
 
 func Run(ctx context.Context, t Target, h Handler, cmd string, stdin []byte) (out []byte, err error) // lệnh đơn, dùng để cài key
@@ -226,6 +228,12 @@ AnswerPassword(sid, password string, save, ok bool) error
 SaveQuickHost(sid, name string) (HostView, error)
 SessionStats(sid string) (VpsStats, error)           // CPU, RAM, ổ đĩa của VPS; ok false = VPS không cho biết, thôi hỏi
 
+Tunnels(sid string) ([]TunnelView, error)            // các tunnel của host trong tab; kết nối nhanh thì của riêng tab
+SaveTunnel(sid string, in TunnelInput) (TunnelView, error) // id rỗng = thêm; đang chạy thì chạy tiếp theo cấu hình mới
+DeleteTunnel(sid, id string) error                   // đang chạy thì tắt luôn
+StartTunnel(sid, id string) error                    // mở cổng trên máy này; lỗi khi cổng bận hoặc tab chưa kết nối
+StopTunnel(sid, id string) error
+
 PrepareUpload(sid string, paths []string) (UploadPlan, error)  // tìm thư mục shell đang đứng; không ghi gì
 StartUpload(sid string, paths []string, dir string, overwrite bool) (string, error) // trả upload id, chạy nền; mỗi phiên một lượt
 CancelUpload(id string)
@@ -272,6 +280,8 @@ type LogView = { id; kind; title; target; start; end; ok; result; hasOutput }
 type Settings = { fontFamily; fontSize; termTheme; noSuggest; noHighlight; noStats; copyOnSelect; logOutput; logKeepDays; remember; dataPath }
 type UploadPlan = { dir; guessed; writable; files; bytes; existing: string[] }   // guessed: không chắc là thư mục của shell
 type VpsStats = { ok; cpu; cores; load1; memUsed; memTotal; swapUsed; swapTotal; disks: {mount; used; total}[] } // byte; cpu là %, -1 khi chưa biết
+type TunnelInput = { id; localPort; host; port }                                 // host: địa chỉ nhìn từ VPS, rỗng = 127.0.0.1
+type TunnelView = { id; localPort; host; port; running: boolean; message }       // running: trong tab này; message: vì sao không nối tới được dịch vụ
 type SyncState = { state: "off"|"idle"|"syncing"|"offline"|"error"; email; lastSync; message }
 ```
 
@@ -283,6 +293,7 @@ Sự kiện Go gửi sang giao diện:
 | `session:state` | `{sid, state, message, hostKey?, startedAt?, canSave?, retry?}`; `state`: `connecting`, `hostkey`, `hostkey-changed`, `password`, `open`, `closed`, `lost` |
 | `upload:state` | `{id, sid, name, done, total, files, filesDone, state, message}`; `state`: `running`, `done`, `error`, `cancelled`; tối đa 10 lần mỗi giây |
 | `download:state` | như `upload:state`, cho `Download` |
+| `tunnel:state` | `{sid}` và các trường của `TunnelView`, khi bật, tắt, sửa, hoặc `message` đổi |
 | `session:latency` | `{sid, ms}` mỗi 30 giây |
 | `hosts:changed` | không có; giao diện gọi lại `List()` |
 | `sync:state` | `SyncState` |
@@ -303,7 +314,7 @@ Sự kiện Go gửi sang giao diện:
 - RAM đã dùng = `MemTotal - MemAvailable`; kernel cũ không có `MemAvailable` (CentOS 6) thì trừ `MemFree + Buffers + Cached + SReclaimable`. Ổ đĩa: bỏ tmpfs, devtmpfs, overlay, squashfs, efivarfs và các mount dưới `/snap`, `/var/lib/docker`, `/run`, `/dev`, `/sys`, `/proc`; mỗi thiết bị một lần; `total = used + available` để phần trăm khớp với `df`; `/` trước, rồi theo phần trăm giảm dần, tối đa 16.
 - Số từ VPS không được tin: có giới hạn (byte ≤ 2^53, load ≤ 10^6, phần trăm 0–100), không chia cho 0, bỏ NaN và số âm.
 - `ok = false`, không lỗi: không có `/proc` (FreeBSD), không cho chạy lệnh, shell bị khóa hoặc menu thay cho shell, phiên không phải SSH (WSL). Lỗi lẻ (chậm, rớt, trả lời lạ) trả lỗi; ba lần liền thì `ok = false` cho kết nối đó. Gọi lần hai khi lần trước chưa xong thì trả ngay số gần nhất.
-- `frontend/src/components/VpsStats.svelte`: chỉ hỏi cho tab đang xem, ở trạng thái `open`, khi `document.hidden` là false; lần đầu, thêm một lần sau 1 giây để có CPU, rồi 5 giây một lần; mỗi lúc một lượt. Chưa có số thì không hiện gì. Từ 80% màu `--accent`, từ 90% màu `--danger` đậm; CPU phải cao ba lần liền. Ổ hiện `/`, trừ khi ổ khác từ 90%. Cửa sổ hẹp thì ẩn bớt theo thứ hạng (bình thường trước cao, rồi ổ, RAM, CPU) bằng media query, để chân trang giữ số dòng như khi không có số liệu (một dòng từ khoảng 910px). Tắt bằng `noStats` trong Cài đặt > Terminal.
+- `frontend/src/components/VpsStats.svelte`: chỉ hỏi cho tab đang xem, ở trạng thái `open`, khi `document.hidden` là false; lần đầu, thêm một lần sau 1 giây để có CPU, rồi 5 giây một lần; mỗi lúc một lượt. Chưa có số thì không hiện gì. Từ 80% màu `--accent`, từ 90% màu `--danger` đậm; CPU phải cao ba lần liền. Ổ hiện `/`, trừ khi ổ khác từ 90%. Cửa sổ hẹp thì ẩn bớt theo thứ hạng (bình thường trước cao, rồi ổ, RAM, CPU) bằng media query, để chân trang giữ số dòng như khi không có số liệu (một dòng từ khoảng 1015px). Tắt bằng `noStats` trong Cài đặt > Terminal.
 
 ### Kéo thả file vào terminal
 
@@ -321,6 +332,17 @@ Sự kiện Go gửi sang giao diện:
 - Tải về dạng .zip: VPS chạy `tar -czf -` (`Session.Stream`), app đọc luồng đó và đóng thành zip trên máy này (`remote.Zip`), nên VPS không cần `zip` hay chỗ trống. Liên kết tới file và hard link được lấy thêm qua SFTP. Chỉ khi `tar` kết thúc đúng và đủ dữ liệu thì file mới có tên thật; file không đọc được thì báo tên sau khi xong.
 - Tải lên từ bảng đi cùng đường tar với kéo thả vào terminal.
 - `FileEditor.svelte` đặt `tab.unsaved` khi có thay đổi chưa lưu: phiên kết thúc thì tab ở lại với trạng thái `lost`, nối lại rồi lưu được.
+
+### SSH tunnel
+
+- `app_tunnel.go`: cổng trên máy này dẫn tới một dịch vụ bên trong VPS, qua kết nối đang mở của tab (`direct-tcpip`, như `ssh -L`). Chỉ nghe ở `127.0.0.1`.
+- Cổng thuộc về `liveSession` nên còn nguyên khi rớt mạng; lúc đó kết nối nào tới cũng bị đóng ngay, tab nối lại thì dùng tiếp. `liveSession.close` và `attempt.Closed` với `closed` gọi `endTunnels` để đóng hết.
+- Mỗi chiều dữ liệu kết thúc riêng: một bên gửi xong vẫn nhận tiếp được. Dữ liệu gửi lên đi qua `Conn.Send` để phím gõ không phải chờ; mọi kết nối dùng chung một lượt ping (`pings`).
+- Vừa bật là nối thử một lần để báo ngay VPS cấm chuyển tiếp hay dịch vụ không chạy. Sau đó `message` theo kết quả của kết nối gần nhất.
+- Windows cho nghe ở `127.0.0.1` cả khi chương trình khác đang nghe cùng cổng ở mọi địa chỉ, như MySQL cài trên máy; phần mềm sẽ vào nhầm VPS. `listenLocal` coi cổng đó là bận.
+- Một tunnel chỉ chạy ở một tab. Hai tab của cùng host thấy chung danh sách; sửa hoặc xóa ở tab nào cũng có tác dụng với tab đang chạy nó.
+- Danh sách lưu theo host trong `%LOCALAPPDATA%\Termipug\tunnels.dat`, mã hóa bằng khóa suy ra từ khóa log như lịch sử lệnh, không đồng bộ. Host đã xóa được bỏ khỏi danh sách ở lần mở khóa sau. Kết nối nhanh chỉ giữ trong bộ nhớ, lưu host thì chuyển sang host đó.
+- Không ghi log gì về dữ liệu đi qua.
 
 ### Google
 

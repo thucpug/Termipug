@@ -79,6 +79,8 @@ type App struct {
 	historyTimer *time.Timer // set while something waits to be saved
 	historyMu    sync.Mutex  // held while the file is written
 
+	tunnels *tunnels
+
 	googleMu     sync.Mutex         // one browser flow or share change at a time
 	googleCancel context.CancelFunc // of the user's flow, nil when there is none; guarded by mu
 	pushCancel   context.CancelFunc // of a background upload; guarded by mu
@@ -131,6 +133,7 @@ func newApp(dataDir, localDir string) *App {
 		revisions: map[string]string{},
 		startRDP:  startRDP,
 		rdpOpen:   map[string]*openRDP{},
+		tunnels:   newTunnels(),
 		sync:      gdrive.State{State: "off"},
 	}
 	a.lastUsed = loadJSON[map[string]int64](a.usageFile())
@@ -358,6 +361,7 @@ func (a *App) opened() {
 	}
 	if key, err := a.logsKey(); err == nil {
 		a.loadHistory(key)
+		a.loadTunnels(key)
 		if l, err := logs.Open(filepath.Join(a.localDir, "logs"), key); err == nil {
 			a.mu.Lock()
 			a.log = l
@@ -419,6 +423,7 @@ func (a *App) closeLocked() {
 		_ = l.Close()
 	}
 	a.closeHistory()
+	a.closeTunnels()
 	a.store.Lock()
 }
 
