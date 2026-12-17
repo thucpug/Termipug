@@ -7,7 +7,9 @@
   import { tick } from 'svelte';
   import Confirm from '../components/Confirm.svelte';
   import DistroLogo from '../components/DistroLogo.svelte';
+  import ExportHosts from '../components/ExportHosts.svelte';
   import GroupDialog from '../components/GroupDialog.svelte';
+  import ImportHosts from '../components/ImportHosts.svelte';
   import Icon from '../components/Icon.svelte';
   import Menu, { type MenuItem } from '../components/Menu.svelte';
   import Pug from '../components/Pug.svelte';
@@ -42,6 +44,13 @@
 
   let searchEl = $state<HTMLInputElement>();
   let confirm = $state<{ title: string; text: string; action: string; run: () => Promise<unknown> } | null>(null);
+
+  let exporting = $state(false);
+  let importFile = $state(''); // the name of the file whose password is asked
+
+  async function pickImport() {
+    await attempt(async () => (importFile = await api.PickImport()));
+  }
 
   let dialog = $state<GroupView>(); // the group whose ⋮ is open
   let adding = $state(false); // typing the name of a new group
@@ -317,6 +326,7 @@
           <div class="btns">
             <button class="btn primary" type="button" onclick={() => openPanel({ kind: 'add' })}><Icon name="plus" size={15} width={2.6} />{t('Thêm host')}</button>
             <button class="btn" type="button" onclick={() => openPanel({ kind: 'join' })}>{t('Nhập mã chia sẻ')}</button>
+            <button class="btn" type="button" onclick={pickImport}>{t('Nhập từ file')}</button>
           </div>
           {#if app.sync.state === 'off'}
             <button class="linkbtn" type="button" onclick={() => go('settings')}>{t('Bật đồng bộ Google')}</button>
@@ -384,6 +394,14 @@
           <button class="chip checkbtn" type="button" onclick={() => checkHosts(shown.map((h) => h.id))} disabled={app.checking} title={t('Thử cổng kết nối của từng VPS đang hiện, không đăng nhập')}>
             {#if app.checking}<span class="spin"></span>{t('Đang kiểm tra…')}{:else}<Icon name="refresh" size={15} />{t('Kiểm tra')}{/if}
           </button>
+        {/if}
+        {#if !panelOpen}
+          <Menu
+            label={t('Xuất hoặc nhập VPS bằng file')}
+            icon="transfer"
+            size={36}
+            items={[...(app.hosts.some((h) => !h.readOnly) ? [{ label: t('Xuất VPS ra file…'), run: () => (exporting = true) }] : []), { label: t('Nhập VPS từ file…'), run: () => void pickImport() }]}
+          />
         {/if}
       </div>
       {#if adding && groupErr}<p class="err" id="group-err" role="alert">{groupErr}</p>{/if}
@@ -507,6 +525,9 @@
 {#if confirm}
   <Confirm {...confirm} onclose={() => (confirm = null)} />
 {/if}
+
+{#if exporting}<ExportHosts onclose={() => (exporting = false)} />{/if}
+{#if importFile}<ImportHosts file={importFile} onclose={() => (importFile = '')} />{/if}
 
 <style>
   .layout { flex: 1; min-width: 0; display: flex; }

@@ -48,8 +48,11 @@
 </script>
 
 <div class="pw">
+  <!-- The attribute is for dialogs, which set the focus themselves when they open. -->
+  <!-- svelte-ignore a11y_autofocus -->
   <input
     bind:this={el}
+    {autofocus}
     {id}
     class="input"
     type={shown ? 'text' : 'password'}

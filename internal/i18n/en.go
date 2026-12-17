@@ -20,6 +20,18 @@ var en = map[string]string{
 	"Đã sửa":               "Edited",
 	"Đã thêm vào nhóm":     "Added to the group",
 
+	// app_export.go, internal/vault/bundle.go
+	"Mật khẩu của file không đúng.":                                                    "This is not the password of the file.",
+	"Đây không phải file VPS xuất từ Termipug, hoặc file đã bị hỏng.":                  "This is not a file of VPS exported by Termipug, or it is damaged.",
+	"File này do một bản Termipug mới hơn tạo ra. Hãy cập nhật Termipug rồi nhập lại.": "This file was made by a newer Termipug. Update Termipug, then import it again.",
+	"Mật khẩu của file cần ít nhất 8 ký tự.":                                           "The password of the file needs at least 8 characters.",
+	"Hãy tích ít nhất một VPS để xuất.":                                                "Tick at least one VPS to export.",
+	"Xuất VPS ra file":               "Export VPS to a file",
+	"Xuất %d VPS ra file":            "Export %d VPS to a file",
+	"Chọn file VPS xuất từ Termipug": "Choose a file of VPS exported by Termipug",
+	"Nhập VPS từ file":               "Import VPS from a file",
+	"Thêm %d VPS, %d đã có sẵn":      "%d VPS added, %d already there",
+
 	// app_files.go, internal/remote, internal/sshx/subsystem.go
 	"Quyền không hợp lệ. Hãy nhập số như 644 hoặc 755.":                                                               "These permissions are not valid. Enter a number such as 644 or 755.",
 	"App không đổi quyền mọi thứ trong thư mục gốc của hệ thống như %s. Nếu chắc chắn, hãy dùng lệnh trong terminal.": "The app does not change everything in top-level system folders such as %s. If you are sure, use a command in the terminal.",

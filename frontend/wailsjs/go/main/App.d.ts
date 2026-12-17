@@ -57,6 +57,8 @@ export function DuplicateHost(arg1:string):Promise<main.HostView>;
 
 export function ExportBackup():Promise<void>;
 
+export function ExportHosts(arg1:main.ExportInput):Promise<string>;
+
 export function ExportLog(arg1:string):Promise<void>;
 
 export function Extract(arg1:string,arg2:string,arg3:boolean):Promise<string>;
@@ -68,6 +70,8 @@ export function GoogleLogin():Promise<void>;
 export function GoogleLogout():Promise<void>;
 
 export function GoogleRestore():Promise<main.Restore>;
+
+export function ImportHosts(arg1:string):Promise<main.ImportResult>;
 
 export function ImportKey(arg1:string,arg2:string):Promise<main.KeyView>;
 
@@ -106,6 +110,8 @@ export function OpenQuick(arg1:string,arg2:number,arg3:number):Promise<string>;
 export function OpenRDP(arg1:string):Promise<void>;
 
 export function OpenSession(arg1:string,arg2:number,arg3:number):Promise<string>;
+
+export function PickImport():Promise<string>;
 
 export function PickUpload(arg1:boolean):Promise<Array<string>>;
 

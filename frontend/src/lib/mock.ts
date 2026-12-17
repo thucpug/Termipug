@@ -436,6 +436,18 @@ const app: GoApp = {
     changed();
   },
   ReorderGroups: async () => {},
+  ExportHosts: async () => {
+    await wait(400);
+    return 'termipug-vps-20261217.tpvps';
+  },
+  PickImport: async () => 'termipug-vps-20261217.tpvps',
+  ImportHosts: async (pw) => {
+    await wait(400);
+    if (pw === 'sai') return fail('Mật khẩu của file không đúng.');
+    hosts = [...hosts, host('h20', 'Từ máy khác', 'root', '203.0.113.90', 'debian', '', 0)];
+    changed();
+    return { added: 1, known: 2, skipped: 0 };
+  },
   Commands: async () => [
     { id: 'c1', name: 'Restart game', text: 'cd /root/mu && docker compose restart game-server', confirm: true, scope: 'group', groupId: 'g-game', group: 'Game', shared: true, readOnly: false },
     { id: 'c2', name: 'Xem log game', text: 'docker compose logs -f --tail 100 game-server', confirm: false, scope: 'group', groupId: 'g-game', group: 'Game', shared: true, readOnly: false },

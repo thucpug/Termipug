@@ -89,6 +89,24 @@ export namespace main {
 	        this.readOnly = source["readOnly"];
 	    }
 	}
+	export class ExportInput {
+	    ids: string[];
+	    password: string;
+	    logins: boolean;
+	    notes: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExportInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ids = source["ids"];
+	        this.password = source["password"];
+	        this.logins = source["logins"];
+	        this.notes = source["notes"];
+	    }
+	}
 	export class GroupView {
 	    id: string;
 	    name: string;
@@ -256,6 +274,22 @@ export namespace main {
 		}
 	}
 	
+	export class ImportResult {
+	    added: number;
+	    known: number;
+	    skipped: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.added = source["added"];
+	        this.known = source["known"];
+	        this.skipped = source["skipped"];
+	    }
+	}
 	export class KeyView {
 	    id: string;
 	    name: string;

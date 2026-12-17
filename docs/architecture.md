@@ -337,6 +337,13 @@ Sự kiện Go gửi sang giao diện:
 
 - Giải nén (`Extract`): mọi thứ ra `.termipug-*` trước rồi mới xếp vào chỗ, nên file nén hỏng hay hết đĩa không đổi gì. `placeFunctions` dùng chung với tải lên và không đi theo liên kết trong file nén: đi theo thì sẽ chuyển mất file ở nơi nó trỏ tới. `.zip` cần `unzip`, `python3` hoặc busybox trên VPS.
 
+### Xuất và nhập VPS bằng file
+
+- `ExportHosts({ids, password, logins, notes}) (string, error)` hỏi nơi lưu, trả tên file. `PickImport() (string, error)` chọn và kiểm tra file, `ImportHosts(password) ({added, known, skipped}, error)` thêm vào danh sách.
+- File `.tpvps` (`internal/vault/bundle.go`): JSON `format:"termipug-hosts"`, `version:1`, tham số Argon2id, payload XChaCha20-Poly1305 với khóa từ mật khẩu riêng của file. Không liên quan tới khóa của vault.
+- Chỉ xuất host của chính người dùng. Key cá nhân của máy không đi theo; không chọn `logins` thì không có mật khẩu và key nào.
+- Nội dung nhập vào không được tin: kiểm tra từng host, cấp id mới, tự tính lại fingerprint của key. Trùng địa chỉ, cổng và user thì giữ host đang có. Máy chủ đã tin ở đây không bị file thay.
+
 ### Chia màn hình và gõ chung
 
 - Mỗi ô là một `Tab` bình thường với phiên riêng; `lib/split.svelte.ts` chỉ ghi những tab nào đứng chung và vị trí đường chia. `app.active` là ô đang có focus, `app.shown(key)` là đang thấy trên màn hình, `app.bar` là các tab trên thanh. Terminal không bao giờ bị chuyển chỗ trong trang, chỉ đổi `left/top/width/height`.

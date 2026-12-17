@@ -110,6 +110,10 @@ export function ExportBackup() {
   return window['go']['main']['App']['ExportBackup']();
 }
 
+export function ExportHosts(arg1) {
+  return window['go']['main']['App']['ExportHosts'](arg1);
+}
+
 export function ExportLog(arg1) {
   return window['go']['main']['App']['ExportLog'](arg1);
 }
@@ -132,6 +136,10 @@ export function GoogleLogout() {
 
 export function GoogleRestore() {
   return window['go']['main']['App']['GoogleRestore']();
+}
+
+export function ImportHosts(arg1) {
+  return window['go']['main']['App']['ImportHosts'](arg1);
 }
 
 export function ImportKey(arg1, arg2) {
@@ -208,6 +216,10 @@ export function OpenRDP(arg1) {
 
 export function OpenSession(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenSession'](arg1, arg2, arg3);
+}
+
+export function PickImport() {
+  return window['go']['main']['App']['PickImport']();
 }
 
 export function PickUpload(arg1) {

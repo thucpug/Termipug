@@ -392,6 +392,12 @@ export interface GoApp {
   RevealPassword(id: string): Promise<string>;
   SaveGroup(id: string, name: string): Promise<GroupView>;
   ReorderGroups(ids: string[]): Promise<void>;
+  /** Asks where to save; the name of the file, empty when that was cancelled. */
+  ExportHosts(input: { ids: string[]; password: string; logins: boolean; notes: boolean }): Promise<string>;
+  /** Asks for a file of ExportHosts; its name, empty when that was cancelled. */
+  PickImport(): Promise<string>;
+  /** Adds the hosts of the file picked last. */
+  ImportHosts(password: string): Promise<{ added: number; known: number; skipped: number }>;
   DeleteGroup(id: string): Promise<void>;
 
   MachineKey(): Promise<MachineKey>;

@@ -70,6 +70,8 @@ type App struct {
 
 	checking sync.Mutex // one round of CheckHosts at a time
 
+	importing []byte // the file chosen by PickImport, still encrypted; guarded by mu
+
 	startRDP func(rdp.Target) (rdpWindow, error) // replaceable in tests
 	rdpMu    sync.Mutex                          // held while a window is opened
 	rdpOpen  map[string]*openRDP                 // by host id; guarded by rdpMu
