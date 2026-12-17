@@ -16,6 +16,7 @@ import type {
   WSLDistro,
   HostCheckState,
 } from './types';
+import { isRdp } from './distro';
 import { fold } from './text';
 
 export type View = 'hosts' | 'keys' | 'known' | 'logs' | 'settings';
@@ -446,8 +447,15 @@ export function targetOf(h: HostView): string {
   return `${h.user}@${h.addr}:${h.port}`;
 }
 
-/** Opens a terminal tab for a saved host. An open tab for it is focused unless fresh is set. */
+/**
+ * Opens a terminal tab for a saved host, or a Remote Desktop window of its own for a Windows one.
+ * An open tab for it is focused unless fresh is set.
+ */
 export async function openHost(h: HostView, fresh = false) {
+  if (isRdp(h)) {
+    await attempt(() => api.OpenRDP(h.id));
+    return;
+  }
   if (!fresh) {
     const t = app.tabs.find((x) => x.hostId === h.id);
     if (t) {
@@ -461,7 +469,7 @@ export async function openHost(h: HostView, fresh = false) {
   await dial(tab);
 }
 
-/** Knocks on the SSH port of each host; the dots on the cards follow. */
+/** Knocks on the SSH or Remote Desktop port of each host; the dots on the cards follow. */
 export async function checkHosts(ids: string[]) {
   if (app.checking) return;
   if (!navigator.onLine) return toast(() => t('Máy này đang không có mạng nên chưa kiểm tra được.'));

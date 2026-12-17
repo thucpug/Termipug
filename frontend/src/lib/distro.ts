@@ -39,6 +39,22 @@ const MAP = new Map<string, Distro>(
   TABLE.map(([id, name, slug, bg, tab]) => [id, { id, name, path: DISTRO_PATHS[slug], bg, tab }]),
 );
 
+/** Hosts with this OS open with Remote Desktop, all others with SSH. */
+export const WINDOWS = 'windows';
+export const RDP_PORT = 3389;
+
+export function isRdp(h: { os: string } | undefined): boolean {
+  return h?.os === WINDOWS;
+}
+
+MAP.set(WINDOWS, {
+  id: WINDOWS,
+  name: 'Windows',
+  path: 'M2.5 2.5h9v9h-9zM12.5 2.5h9v9h-9zM2.5 12.5h9v9h-9zM12.5 12.5h9v9h-9z',
+  bg: '#0F5FA8',
+  tab: '#5FB0F0',
+});
+
 const UNKNOWN: Distro = {
   ...MAP.get('linux')!,
   id: '',
@@ -51,5 +67,5 @@ export function distro(id: string | undefined | null): Distro {
   return (id && MAP.get(id)) || UNKNOWN;
 }
 
-/** Choices for the "Logo" select in the host form. */
+/** Choices for the "Logo" select in the host form: SSH hosts only. */
 export const DISTRO_CHOICES: { id: string; name: string }[] = TABLE.map(([id, name]) => ({ id, name }));

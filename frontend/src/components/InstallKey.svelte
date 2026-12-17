@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, errText } from '../lib/api';
+  import { isRdp } from '../lib/distro';
   import { t } from '../lib/i18n.svelte';
   import { app } from '../lib/state.svelte';
   import Dialog from './Dialog.svelte';
@@ -7,7 +8,7 @@
   // Pick one of your hosts and add a public key to its authorized_keys.
   let { keyId, keyName, onclose }: { keyId: string; keyName: string; onclose: () => void } = $props();
 
-  const hosts = $derived(app.hosts.filter((h) => !h.readOnly));
+  const hosts = $derived(app.hosts.filter((h) => !h.readOnly && !isRdp(h)));
   // svelte-ignore state_referenced_locally
   let hostId = $state(hosts[0]?.id ?? '');
   // The key name in bold inside the translated sentence.

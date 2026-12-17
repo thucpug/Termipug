@@ -166,6 +166,10 @@ export function OpenQuick(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenQuick'](arg1, arg2, arg3);
 }
 
+export function OpenRDP(arg1) {
+  return window['go']['main']['App']['OpenRDP'](arg1);
+}
+
 export function OpenSession(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenSession'](arg1, arg2, arg3);
 }

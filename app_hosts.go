@@ -175,6 +175,11 @@ func find[T any, P interface {
 func (a *App) SaveHost(in HostInput) (HostView, error) {
 	in.Name, in.Addr, in.User = strings.TrimSpace(in.Name), strings.TrimSpace(in.Addr), strings.TrimSpace(in.User)
 	in.Addr = strings.Trim(in.Addr, "[]")
+	if in.OS == osWindows {
+		if err := in.asRDP(); err != nil {
+			return HostView{}, err
+		}
+	}
 	if in.Port == 0 {
 		in.Port = 22
 	}

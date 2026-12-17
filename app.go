@@ -21,6 +21,7 @@ import (
 	"termipug/internal/keystore"
 	"termipug/internal/logs"
 	"termipug/internal/model"
+	"termipug/internal/rdp"
 	"termipug/internal/vault"
 )
 
@@ -68,6 +69,10 @@ type App struct {
 	revisions map[string]string // of group files, see groupNews
 
 	checking sync.Mutex // one round of CheckHosts at a time
+
+	startRDP func(rdp.Target) (rdpWindow, error) // replaceable in tests
+	rdpMu    sync.Mutex                          // held while a window is opened
+	rdpOpen  map[string]*openRDP                 // by host id; guarded by rdpMu
 
 	history      []HistoryEntry // commands for suggestions, oldest first
 	historyKey   []byte
@@ -121,6 +126,8 @@ func newApp(dataDir, localDir string) *App {
 		sessions:  map[string]*liveSession{},
 		noted:     map[string]noted{},
 		revisions: map[string]string{},
+		startRDP:  startRDP,
+		rdpOpen:   map[string]*openRDP{},
 		sync:      gdrive.State{State: "off"},
 	}
 	a.lastUsed = loadJSON[map[string]int64](a.usageFile())
@@ -384,6 +391,7 @@ func (a *App) closeLocked() {
 	for _, ls := range live {
 		ls.close()
 	}
+	rdp.Forget()
 	a.shares.stop()
 	if s != nil {
 		s.Stop()

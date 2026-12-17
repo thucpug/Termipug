@@ -19,7 +19,7 @@ type HostCheck struct {
 
 const checksAtOnce = 10
 
-// CheckHosts knocks on the SSH port of each host without logging in. Every
+// CheckHosts knocks on the SSH or Remote Desktop port of each host without logging in. Every
 // answer is sent as host:check when it comes; the call returns after the last.
 func (a *App) CheckHosts(ids []string) error {
 	if !a.checking.TryLock() {
@@ -40,7 +40,11 @@ func (a *App) CheckHosts(ids []string) error {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			res := HostCheck{ID: id}
-			took, err := sshx.Probe(a.ctx, r.host.Addr, r.host.Port)
+			probe := sshx.Probe
+			if isRDP(r.host) {
+				probe = sshx.ProbeRDP
+			}
+			took, err := probe(a.ctx, r.host.Addr, r.host.Port)
 			if err != nil {
 				res.Message = err.Error()
 			} else {

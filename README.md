@@ -10,7 +10,8 @@ A small, fast SSH manager for Windows. One exe, an encrypted list of your server
 
 **Hosts**
 - Groups you can rename, share and drag into any order; a host can be in several, and its card names them
-- One button checks which servers answer on SSH: a green or red dot on each card, without logging in
+- Windows VPS too: a click opens the Remote Desktop window of Windows, signed in with the saved password
+- One button checks which servers answer on SSH or Remote Desktop: a green or red dot on each card, without logging in
 - Search as you type, or type `user@ip:port` to connect without saving anything first
 - The logo of the server's Linux distribution, detected on each connection (Ubuntu, Debian, AlmaLinux, Rocky, CentOS, Fedora, Alpine, Arch and more)
 - An expiry date per VPS: the card and a banner warn you before the rent runs out

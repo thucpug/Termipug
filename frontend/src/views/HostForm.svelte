@@ -5,7 +5,7 @@
   import ImportKey from '../components/ImportKey.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import { api, errText } from '../lib/api';
-  import { DISTRO_CHOICES } from '../lib/distro';
+  import { DISTRO_CHOICES, isRdp, RDP_PORT, WINDOWS } from '../lib/distro';
   import { t } from '../lib/i18n.svelte';
   import { app, closePanel, go, loadList, openHost, toast } from '../lib/state.svelte';
   import { addMonths, addYears, isDate } from '../lib/expiry';
@@ -22,8 +22,9 @@
   // svelte-ignore state_referenced_locally
   const cur = app.groupById(app.group);
 
+  let rdp = $state(isRdp(orig));
   let name = $state(orig?.name ?? '');
-  let osChoice = $state(orig?.osManual ? orig.os : '');
+  let osChoice = $state(orig?.osManual && !isRdp(orig) ? orig.os : '');
   let addr = $state(orig?.addr ?? '');
   let port = $state(String(orig?.port ?? 22));
   let user = $state(orig?.user ?? 'root');
@@ -55,6 +56,9 @@
   const forGroup = $derived(theirs || !!sharedGroup);
   const mk = $derived(app.machineKey);
 
+  const SSH = { port: '22', user: 'root' };
+  const RDP = { port: String(RDP_PORT), user: 'Administrator' };
+
   const AUTH: { k: AuthKind; label: string }[] = $derived([
     { k: 'password', label: t('Mật khẩu') },
     ...(forGroup ? [] : [{ k: 'machine' as AuthKind, label: t('Key máy này') }]),
@@ -72,6 +76,15 @@
       if (auth === 'vault' && !keyId && keys.length) keyId = keys[0].id;
     }).catch(() => {});
   });
+
+  /** Port and user follow the choice as long as they are the usual ones. */
+  function setRdp(on: boolean) {
+    if (rdp === on) return;
+    rdp = on;
+    const [from, to] = on ? [SSH, RDP] : [RDP, SSH];
+    if (port.trim() === from.port) port = to.port;
+    if (user.trim() === from.user) user = to.user;
+  }
 
   async function reveal(): Promise<boolean> {
     if (!orig?.hasPassword || pwTouched || password) return true;
@@ -91,13 +104,13 @@
     const p = Number(port);
     if (!Number.isInteger(p) || p < 1 || p > 65535) f.port = t('Port từ 1 đến 65535.');
     if (!user.trim()) f.user = t('Nhập user.');
-    if (auth === 'vault' && !keyId) f.key = t('Chọn một key.');
+    if (!rdp && auth === 'vault' && !keyId) f.key = t('Chọn một key.');
     fieldErr = f;
     return Object.keys(f).length === 0;
   }
 
   function input(): HostInput {
-    const manual = osChoice !== '';
+    const manual = rdp || osChoice !== '';
     return {
       id: orig?.id ?? '',
       name: name.trim(),
@@ -105,14 +118,14 @@
       port: Number(port),
       user: user.trim(),
       groupIds,
-      auth,
-      keyId: auth === 'vault' ? keyId : '',
+      auth: rdp ? 'password' : auth,
+      keyId: !rdp && auth === 'vault' ? keyId : '',
       // untouched = keep the saved one
       password: pwTouched ? password : editing ? null : password,
-      os: manual ? osChoice : (orig?.osManual ? '' : (orig?.os ?? '')),
+      os: rdp ? WINDOWS : manual ? osChoice : orig?.osManual || isRdp(orig) ? '' : (orig?.os ?? ''),
       osManual: manual,
       note: forGroup ? '' : note.trim(),
-      legacyAlgos: legacy,
+      legacyAlgos: !rdp && legacy,
       expiresAt: forGroup ? '' : expiresAt,
     };
   }
@@ -190,11 +203,20 @@
       void save(false);
     }}
   >
+    <div class="field">
+      <span class="label" id="via-label">{t('Kết nối bằng')}</span>
+      <div class="seg" role="group" aria-labelledby="via-label">
+        <button type="button" aria-pressed={!rdp} onclick={() => setRdp(false)}>SSH</button>
+        <button type="button" aria-pressed={rdp} onclick={() => setRdp(true)}>Remote Desktop (Windows)</button>
+      </div>
+    </div>
+
     <div class="row">
       <div class="field" style:flex="3 1 0">
         <label for="hn">{t('Tên')}</label>
         <input id="hn" class="input" bind:value={name} autocomplete="off" placeholder={addr || t('Ví dụ: Game 01')} />
       </div>
+      {#if !rdp}
       <div class="field" style:flex="2 1 0">
         <label for="ho">{t('Logo')}</label>
         <select id="ho" class="input" bind:value={osChoice}>
@@ -202,6 +224,7 @@
           {#each DISTRO_CHOICES as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
         </select>
       </div>
+      {/if}
     </div>
 
     <div class="row">
@@ -234,6 +257,7 @@
       </div>
     </div>
 
+    {#if !rdp}
     <div class="field">
       <span class="label" id="auth-label">{t('Đăng nhập bằng')}</span>
       <div class="seg" role="group" aria-labelledby="auth-label">
@@ -242,8 +266,9 @@
         {/each}
       </div>
     </div>
+    {/if}
 
-    {#if auth === 'password'}
+    {#if rdp || auth === 'password'}
       <div class="field">
         <label for="hw">{t('Mật khẩu')}</label>
         <PasswordInput
@@ -313,10 +338,12 @@
     </div>
     {/if}
 
+    {#if !rdp}
     <label class="check" for="old">
       <input id="old" type="checkbox" bind:checked={legacy} />
       <span>{t('Cho phép thuật toán SSH cũ')}<span class="hint">{t('Chỉ bật khi VPS đời cũ báo lỗi kết nối.')}</span></span>
     </label>
+    {/if}
 
     {#if installMsg}<p class="ok" role="status">{installMsg}</p>{/if}
     <p class="err" role="alert">{error}</p>

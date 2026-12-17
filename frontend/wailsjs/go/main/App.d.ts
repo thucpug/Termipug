@@ -84,6 +84,8 @@ export function OpenDataFolder():Promise<void>;
 
 export function OpenQuick(arg1:string,arg2:number,arg3:number):Promise<string>;
 
+export function OpenRDP(arg1:string):Promise<void>;
+
 export function OpenSession(arg1:string,arg2:number,arg3:number):Promise<string>;
 
 export function PrepareUpload(arg1:string,arg2:Array<string>):Promise<main.UploadPlan>;

@@ -19,6 +19,7 @@ Các chữ ký dưới đây là hợp đồng giữa các package. Muốn đổ
 | `internal/logs` | lịch sử và nội dung phiên, mã hóa | không |
 | `internal/gdrive` | OAuth, đồng bộ, chia sẻ | model, vault |
 | `internal/conpty` | chạy chương trình trên máy trong pseudo console của Windows, dùng cho WSL | i18n |
+| `internal/rdp` | mở cửa sổ Remote Desktop của Windows (`mstsc.exe`) và cho nó mượn mật khẩu | `x/sys/windows` |
 | `app.go` | nối các phần, hàm cho giao diện | tất cả |
 
 Các package trong `internal` không import Wails và không import lẫn nhau ngoài bảng trên.
@@ -161,6 +162,20 @@ func (r *Recorder) Write(p []byte) (int, error) // không chặn phiên SSH lâu
 func (r *Recorder) End(ok bool, result string) error
 ```
 
+## internal/rdp
+
+```go
+type Target struct{ Addr string; Port int; User, Password string }
+func Open(t Target) (*Window, error)   // chạy mstsc /v:host:port, trả về ngay
+func (w *Window) Wait()                // tới khi cửa sổ đóng và mật khẩu đã được lấy lại
+func (w *Window) Focus()
+func Forget()                          // lấy lại mọi mật khẩu đang cho mượn; gọi khi khóa và khi thoát app
+```
+
+- Host có `os == "windows"` mở bằng Remote Desktop, còn lại bằng SSH. Không dùng trường riêng vì bản 1.0.0 bỏ mất trường nó không biết khi ghi lại vault và file nhóm, còn `os` thì giữ.
+- `mstsc` không nhận mật khẩu trên dòng lệnh mà tìm trong Windows Credential Manager mục `TERMSRV/<địa chỉ>` (không có cổng). App đặt mục đó khi mở, loại mất khi đăng xuất Windows, và xóa khi cửa sổ cuối cùng tới địa chỉ đó đóng. Mục người dùng tự lưu trước đó được trả lại.
+- Không có mật khẩu thì không đặt gì, Windows tự hỏi. Cảnh báo chứng chỉ để `mstsc` hỏi.
+
 ## Giao diện gọi Go
 
 Wails sinh binding vào `frontend/wailsjs`. Frontend chỉ gọi qua `frontend/src/lib/api.ts`; khi không có `window.go` (chạy trong trình duyệt) file này dùng dữ liệu giả.
@@ -196,6 +211,7 @@ InstallKey(hostID, keyID string) error            // keyID "machine" = key của
 KnownHosts() []KnownHostView
 DeleteKnownHost(id string) error
 
+OpenRDP(hostID string) error                                 // host Windows: mở cửa sổ riêng, đang mở thì đưa lên trước
 OpenSession(hostID string, cols, rows int) (string, error)   // trả session id
 OpenQuick(target string, cols, rows int) (string, error)     // "user@host:port"
 Reconnect(sid string, cols, rows int) error
@@ -217,7 +233,7 @@ Logs() []LogView
 ReadLog(id string) (string, error)
 ExportLog(id string) error
 Commands(hostID string) ([]CommandView, error)     // lệnh lưu sẵn dùng được cho host: {id, name, text, confirm, scope:"host"|"group"|"all", groupId, group, shared, readOnly}
-CheckHosts(ids []string) error                     // gõ cổng SSH từng host, không đăng nhập; sự kiện host:check {id, ok, ms, message}
+CheckHosts(ids []string) error                     // gõ cổng SSH hoặc Remote Desktop từng host, không đăng nhập; sự kiện host:check {id, ok, ms, message}
 SaveCommand(in CommandInput) error                 // {id, name, text, confirm, scope, groupId, hostId}
 DeleteCommand(id string) error
 WSLDistros() []WSLDistro                         // {id:"wsl:<tên>", name, os}; mở bằng OpenSession như host thường, không lưu vào vault

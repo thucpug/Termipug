@@ -347,6 +347,8 @@ export interface GoApp {
   KnownHosts(): Promise<KnownHostView[]>;
   DeleteKnownHost(id: string): Promise<void>;
 
+  /** Opens the Remote Desktop window of Windows, or brings the open one forward. */
+  OpenRDP(hostID: string): Promise<void>;
   OpenSession(hostID: string, cols: number, rows: number): Promise<string>;
   OpenQuick(target: string, cols: number, rows: number): Promise<string>;
   Reconnect(sid: string, cols: number, rows: number): Promise<void>;

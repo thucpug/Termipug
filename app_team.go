@@ -49,7 +49,7 @@ func sharedFields(h model.Host) model.Host {
 // sameConn compares what it takes to connect, not who changed it when.
 func sameConn(a, b model.Host) bool {
 	return a.Name == b.Name && a.Addr == b.Addr && a.Port == b.Port && a.User == b.User && a.Auth == b.Auth &&
-		a.Password == b.Password && a.KeyID == b.KeyID && a.LegacyAlgos == b.LegacyAlgos
+		a.Password == b.Password && a.KeyID == b.KeyID && a.LegacyAlgos == b.LegacyAlgos && isRDP(a) == isRDP(b)
 }
 
 // usesPersonalKey tells whether sharing the host would hand out a key that is
@@ -131,7 +131,9 @@ func takeEdit(d *model.Data, h *model.Host, p *model.SharePayload, r model.Host)
 	}
 	h.Name, h.Addr, h.Port, h.User, h.Auth, h.Password, h.KeyID = r.Name, r.Addr, r.Port, r.User, r.Auth, r.Password, r.KeyID
 	h.LegacyAlgos, h.EditedBy, h.EditedAt, h.ConnAt = r.LegacyAlgos, r.EditedBy, r.UpdatedAt, r.UpdatedAt
-	if r.OS != "" && !h.OSManual {
+	if isRDP(r) || isRDP(*h) { // how to connect, not only a logo
+		h.OS, h.OSManual = r.OS, isRDP(r)
+	} else if r.OS != "" && !h.OSManual {
 		h.OS = r.OS
 	}
 	h.Touch()
@@ -596,7 +598,7 @@ func (a *App) saveReceived(inID, hostID string, in HostInput) (HostView, error) 
 		default:
 			return errors.New(i18n.T("Hãy chọn cách đăng nhập."))
 		}
-		if h.Addr != in.Addr {
+		if h.Addr != in.Addr || isRDP(*h) {
 			h.OS = ""
 		}
 		if in.OSManual {

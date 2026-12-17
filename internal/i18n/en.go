@@ -20,10 +20,19 @@ var en = map[string]string{
 	"Đã sửa":               "Edited",
 	"Đã thêm vào nhóm":     "Added to the group",
 
+	// app_rdp.go
+	"Remote Desktop chỉ đăng nhập bằng mật khẩu.":           "Remote Desktop only signs in with a password.",
+	"Host này kết nối bằng SSH, không phải Remote Desktop.": "This host uses SSH, not Remote Desktop.",
+	"Không mở được Remote Desktop của Windows: %v":          "Couldn't open Windows Remote Desktop: %v",
+	"Đã đóng cửa sổ Remote Desktop":                         "Remote Desktop window closed",
+
 	// app_check.go, internal/sshx/probe.go
-	"Đang kiểm tra rồi. Đợi xong rồi bấm lại.":                     "Already checking. Wait until it is done, then try again.",
-	"Cổng mở nhưng dịch vụ SSH không trả lời.":                     "The port is open but SSH does not answer.",
-	"Cổng mở nhưng không phải SSH, hoặc máy chủ đang chặn IP này.": "The port is open but it is not SSH, or the server is blocking this IP.",
+	"Cổng mở nhưng Remote Desktop không trả lời.":                             "The port is open but Remote Desktop does not answer.",
+	"Cổng mở nhưng không phải Remote Desktop, hoặc máy chủ đang chặn IP này.": "The port is open but it is not Remote Desktop, or the server is blocking this IP.",
+	"Máy chủ từ chối kết nối. Kiểm tra cổng và Remote Desktop trên máy chủ.":  "The server refused the connection. Check the port and Remote Desktop on the server.",
+	"Đang kiểm tra rồi. Đợi xong rồi bấm lại.":                                "Already checking. Wait until it is done, then try again.",
+	"Cổng mở nhưng dịch vụ SSH không trả lời.":                                "The port is open but SSH does not answer.",
+	"Cổng mở nhưng không phải SSH, hoặc máy chủ đang chặn IP này.":            "The port is open but it is not SSH, or the server is blocking this IP.",
 
 	// app_commands.go
 	"Lệnh này do người khác chia sẻ nên không sửa được.": "This command was shared by somebody else, so you cannot edit it.",

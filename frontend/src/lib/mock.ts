@@ -76,6 +76,7 @@ let hosts: HostView[] = [
   host('h6', 'Game test', 'root', '203.0.113.18', 'centos', 'g-game', daysAgo(5, 16, 5), { auth: 'machine', hasPassword: false }),
   host('h7', 'CDN Hà Nội', 'debian', '203.0.113.31', 'ubuntu', 'g-web', daysAgo(6, 13, 20)),
   host('h8', 'Proxy', 'root', '203.0.113.77', 'alpine', 'g-new', daysAgo(14, 20, 11), { note: 'Gói 1 GB, gia hạn theo năm', expiresAt: '2027-03-20' }),
+  host('h10', 'Windows Server', 'Administrator', '203.0.113.50', 'windows', 'g-new', daysAgo(3, 10, 12), { port: 3389, osManual: true }),
   host('h9', 'VPS mới mua', 'root', '203.0.113.199', '', 'g-new', 0),
 ];
 
@@ -483,6 +484,7 @@ const app: GoApp = {
     known = known.filter((k) => k.id !== id);
   },
 
+  OpenRDP: async () => {},
   OpenSession: async (hostID) => {
     const h = hosts.find((x) => x.id === hostID) ?? inboxHosts.find((x) => x.id === hostID);
     if (!h) return fail('Không tìm thấy host.');
@@ -971,6 +973,9 @@ export async function applyScenario() {
       break;
     case 'expiry':
       await bgTabs();
+      break;
+    case 'edit-rdp':
+      openPanel({ kind: 'edit', id: 'h10' });
       break;
     case 'edit':
       await bgTabs();

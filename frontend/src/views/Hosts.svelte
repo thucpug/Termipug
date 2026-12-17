@@ -12,6 +12,7 @@
   import Menu, { type MenuItem } from '../components/Menu.svelte';
   import Pug from '../components/Pug.svelte';
   import { api, errText } from '../lib/api';
+  import { isRdp, RDP_PORT } from '../lib/distro';
   import { t } from '../lib/i18n.svelte';
   import { lazy } from '../lib/lazy';
   import { sortable } from '../lib/sortable';
@@ -179,8 +180,12 @@
     moving = false;
   }
 
-  function checkText(c: HostCheckState): string {
+  function checkText(h: HostView, c: HostCheckState): string {
     if (c.state === 'wait') return t('Đang kiểm tra…');
+    if (isRdp(h)) {
+      if (c.state === 'up') return t('Remote Desktop hoạt động, {0} ms (kiểm tra lúc {1})', c.ms, fmtClock(c.at));
+      return t('Không vào được Remote Desktop: {0} (kiểm tra lúc {1})', c.message, fmtClock(c.at));
+    }
     if (c.state === 'up') return t('SSH hoạt động, {0} ms (kiểm tra lúc {1})', c.ms, fmtClock(c.at));
     return t('Không vào được SSH: {0} (kiểm tra lúc {1})', c.message, fmtClock(c.at));
   }
@@ -264,7 +269,7 @@
 
   /** The card's tooltip: what a click does, and who changed it last. */
   function cardTitle(h: HostView): string {
-    const go = t('Kết nối {0}', h.name);
+    const go = isRdp(h) ? t('Mở {0} bằng Remote Desktop', h.name) : t('Kết nối {0}', h.name);
     return h.editedBy ? `${go}\n${t('{0} sửa lúc {1}', h.editedBy, fmtSyncTime(h.editedAt))}` : go;
   }
 
@@ -376,7 +381,7 @@
           <button class="ghost gh" type="button" onclick={() => openPanel({ kind: 'join' })}><Icon name="people" size={15} />{t('Nhập mã chia sẻ')}</button>
         {/if}
         {#if shown.length}
-          <button class="chip checkbtn" type="button" onclick={() => checkHosts(shown.map((h) => h.id))} disabled={app.checking} title={t('Thử cổng SSH của từng VPS đang hiện, không đăng nhập')}>
+          <button class="chip checkbtn" type="button" onclick={() => checkHosts(shown.map((h) => h.id))} disabled={app.checking} title={t('Thử cổng kết nối của từng VPS đang hiện, không đăng nhập')}>
             {#if app.checking}<span class="spin"></span>{t('Đang kiểm tra…')}{:else}<Icon name="refresh" size={15} />{t('Kiểm tra')}{/if}
           </button>
         {/if}
@@ -411,11 +416,11 @@
               {#if tag}<span class="gtag" title={tag}>{tag}</span>{/if}
               <span class="logo">
                 <DistroLogo os={h.os} />
-                {#if check}<span class="alive" class:bad={check.state === 'down'} class:wait={check.state === 'wait'} title={checkText(check)}><span class="sr-only">{checkText(check)}</span></span>{/if}
+                {#if check}<span class="alive" class:bad={check.state === 'down'} class:wait={check.state === 'wait'} title={checkText(h, check)}><span class="sr-only">{checkText(h, check)}</span></span>{/if}
               </span>
               <span class="txt">
                 <span class="name">{h.name}</span>
-                <span class="addr mono">{h.user}@{h.addr}{h.port !== 22 ? `:${h.port}` : ''}</span>
+                <span class="addr mono">{h.user}@{h.addr}{h.port !== (isRdp(h) ? RDP_PORT : 22) ? `:${h.port}` : ''}</span>
                 {#if !panelOpen}
                   {@const e = exp.get(h.id)}
                   <span class="note">
